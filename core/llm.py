@@ -1,0 +1,56 @@
+"""Minimal client for the Ollama HTTP API (standard library only).
+
+Ollama exposes POST /api/chat. We send JSON and get JSON back, nothing more.
+Keeping this client tiny makes it obvious what an "LLM call" really is.
+"""
+
+import json
+import os
+import urllib.request
+from collections.abc import Iterator
+
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+DEFAULT_MODEL = os.environ.get("LAB_MODEL", "qwen3:8b")
+
+
+def _post(path: str, payload: dict):
+    req = urllib.request.Request(
+        OLLAMA_URL + path,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    return urllib.request.urlopen(req, timeout=300)
+
+
+def chat(messages: list[dict], model: str = DEFAULT_MODEL, think: bool = False, **options) -> dict:
+    """One request, one complete answer.
+
+    `options` are model settings such as temperature, seed or num_predict
+    (the maximum number of tokens to generate).
+    `think=False` turns off Qwen3's "reasoning" phase so we see only the answer.
+    """
+    payload = {"model": model, "messages": messages, "stream": False, "think": think, "options": options}
+    with _post("/api/chat", payload) as resp:
+        return json.load(resp)
+
+
+def chat_stream(messages: list[dict], model: str = DEFAULT_MODEL, think: bool = False, **options) -> Iterator[dict]:
+    """Same request, but the server sends one JSON line per generated chunk (about one token each)."""
+    payload = {"model": model, "messages": messages, "stream": True, "think": think, "options": options}
+    with _post("/api/chat", payload) as resp:
+        for line in resp:
+            if line.strip():
+                yield json.loads(line)
+
+
+def stats(response: dict) -> dict:
+    """Turn Ollama's timing fields (nanoseconds) into readable numbers."""
+    ns = 1e9
+    gen_s = response.get("eval_duration", 0) / ns
+    return {
+        "prompt_tokens": response.get("prompt_eval_count", 0),
+        "generated_tokens": response.get("eval_count", 0),
+        "load_s": round(response.get("load_duration", 0) / ns, 2),
+        "total_s": round(response.get("total_duration", 0) / ns, 2),
+        "tokens_per_s": round(response.get("eval_count", 0) / gen_s, 1) if gen_s else None,
+    }

@@ -22,6 +22,7 @@ reproduced from this repository.
 
 ```
 core/                      shared building blocks (LLM client, RAG, agent loop, eval harness)
+steps/                     runnable scripts, one per learning step
 docs/                      step-by-step notes explaining each concept
 industries/
   healthcare-fhir/         FHIR developer assistant (first example)
@@ -53,7 +54,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 |---|---|---|
 | 1 | Install tools and start Ollama | [docs/01-ollama.md](docs/01-ollama.md) |
 | 2 | Repository skeleton | this commit |
-| 3 | "Hello, LLM": call a local model, see tokens and speed | _coming_ |
+| 3 | "Hello, LLM": call a local model, see tokens and speed | [docs/03-hello-llm.md](docs/03-hello-llm.md), `python3 steps/03_hello_llm.py` |
 | 4 | Local FHIR server with synthetic patients | _coming_ |
 | 5 | RAG over the FHIR specification | _coming_ |
 | 6 | Tools: the agent queries the FHIR server | _coming_ |

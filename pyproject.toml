@@ -1,0 +1,10 @@
+[project]
+name = "regulated-agent-lab"
+version = "0.1.0"
+description = "Learning lab: local RAG + agents for regulated industries"
+requires-python = ">=3.11"
+# No dependencies yet: step 3 uses only the standard library on purpose.
+dependencies = []
+
+[tool.setuptools]
+packages = ["core"]
