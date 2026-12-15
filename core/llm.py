@@ -43,6 +43,18 @@ def chat_stream(messages: list[dict], model: str = DEFAULT_MODEL, think: bool = 
                 yield json.loads(line)
 
 
+EMBED_MODEL = os.environ.get("LAB_EMBED_MODEL", "nomic-embed-text")
+
+
+def embed(texts: list[str], model: str = EMBED_MODEL) -> list[list[float]]:
+    """Turn texts into vectors (embeddings). Texts with similar meaning get nearby vectors.
+
+    Ollama's /api/embed accepts a list, so we can embed a whole batch in one request.
+    """
+    with _post("/api/embed", {"model": model, "input": texts}) as resp:
+        return json.load(resp)["embeddings"]
+
+
 def stats(response: dict) -> dict:
     """Turn Ollama's timing fields (nanoseconds) into readable numbers."""
     ns = 1e9

@@ -45,6 +45,13 @@ brew services start ollama
 curl http://localhost:11434/api/version   # should print a version
 ```
 
+Install the Python dependencies (from step 5 on) and run scripts through `uv`:
+
+```bash
+uv sync
+uv run python steps/05c_ask.py
+```
+
 Hardware used while writing this lab: Apple Silicon, 48 GB unified memory. Models up to ~30B
 parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 
@@ -56,7 +63,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 2 | Repository skeleton | this commit |
 | 3 | "Hello, LLM": call a local model, see tokens and speed | [docs/03-hello-llm.md](docs/03-hello-llm.md), `python3 steps/03_hello_llm.py` |
 | 4 | Local FHIR server with synthetic patients | [docs/04-fhir-server.md](docs/04-fhir-server.md), `python3 steps/04_load_fhir.py` |
-| 5 | RAG over the FHIR specification | _coming_ |
+| 5 | RAG over the FHIR specification | [docs/05-rag.md](docs/05-rag.md), `steps/05a`-`05c` |
 | 6 | Tools: the agent queries the FHIR server | _coming_ |
 | 7 | The agent loop | _coming_ |
 | 8 | Evals and model comparison | _coming_ |

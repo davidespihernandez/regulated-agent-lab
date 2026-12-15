@@ -3,8 +3,11 @@ name = "regulated-agent-lab"
 version = "0.1.0"
 description = "Learning lab: local RAG + agents for regulated industries"
 requires-python = ">=3.11"
-# No dependencies yet: step 3 uses only the standard library on purpose.
-dependencies = []
+# Dependencies are added only when a step needs them. Steps 3-4 use the standard library;
+# step 5 adds chromadb (vector store).
+dependencies = [
+    "chromadb>=1.5.9",
+]
 
 [tool.setuptools]
 packages = ["core"]
