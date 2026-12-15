@@ -22,14 +22,20 @@ def _post(path: str, payload: dict):
     return urllib.request.urlopen(req, timeout=300)
 
 
-def chat(messages: list[dict], model: str = DEFAULT_MODEL, think: bool = False, **options) -> dict:
+def chat(
+    messages: list[dict], model: str = DEFAULT_MODEL, think: bool = False, tools: list[dict] | None = None, **options
+) -> dict:
     """One request, one complete answer.
 
     `options` are model settings such as temperature, seed or num_predict
     (the maximum number of tokens to generate).
     `think=False` turns off Qwen3's "reasoning" phase so we see only the answer.
+    `tools` is the catalogue of functions the model may ask us to run (step 6). The model never runs
+    them: it can answer with `message["tool_calls"]`, and our code executes them.
     """
     payload = {"model": model, "messages": messages, "stream": False, "think": think, "options": options}
+    if tools:
+        payload["tools"] = tools
     with _post("/api/chat", payload) as resp:
         return json.load(resp)
 

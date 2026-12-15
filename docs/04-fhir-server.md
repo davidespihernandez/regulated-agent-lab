@@ -96,7 +96,17 @@ tool returns a surprising answer, suspect the system behind it before suspecting
 
 ## Start over
 
-The data lives inside the container, so removing it wipes everything:
+The default HAPI image uses an **in-memory** H2 database (`jdbc:h2:mem`), with no volume. The data
+disappears whenever the container stops, not only when it is removed: a Docker Desktop update or
+restart is enough. If `Patient` suddenly counts 0, just start the container and reload (about a
+minute):
+
+```bash
+docker start hapi-fhir        # or recreate it as below
+python3 steps/04_load_fhir.py
+```
+
+To recreate it from scratch:
 
 ```bash
 docker rm -f hapi-fhir
