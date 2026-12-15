@@ -1,0 +1,120 @@
+"""The agent loop: ask the model, run the tools it requests, feed results back, repeat.
+
+An "agent" is not a special kind of model. It is this loop around an ordinary chat model:
+
+    while not done:
+        reply = model(messages)            # the model proposes: an answer OR tool calls
+        if reply has no tool calls: done   # that text is the final answer
+        for call in reply.tool_calls:
+            result = run_tool(call)        # OUR code executes it (allowlist, read-only)
+            messages.append(result)        # the model reads the result on the next turn
+
+Safeguards a loop needs (each one is a few lines below):
+  * MAX_STEPS            - a hard cap so a confused model cannot spin forever
+  * repeated-call guard  - re-sending a call that already failed means the model is stuck
+  * abstention           - if no verified answer, the agent says "I don't know" (it never guesses)
+  * trace                - every step is recorded, so a run can be audited afterwards
+"""
+
+import json
+from dataclasses import dataclass, field
+
+from core import llm, tools
+
+MAX_STEPS = 8
+
+SYSTEM_PROMPT = """You are a FHIR developer assistant. You help people build correct FHIR R4 queries and \
+answer questions about the data on a local, synthetic FHIR server.
+
+You have two tools:
+- search_spec: searches the FHIR specification. Use SHORT, focused queries (2-5 words), one topic per \
+query, and call it several times if needed.
+- fhir_search: runs a read-only search on the FHIR server and returns real data.
+
+Rules:
+1. Never rely on memory for FHIR syntax or for data. Check the spec, and run the query on the server.
+2. If a tool returns an error, read it, fix the query, and try again.
+3. Only state facts that a tool result supports. Mention which tool result supports them.
+4. If you cannot verify the answer with the tools, reply exactly: I DON'T KNOW: <one-sentence reason>. \
+Do not offer a best guess. A wrong answer is worse than no answer.
+"""
+
+DONT_KNOW = "I DON'T KNOW"
+
+
+@dataclass
+class Step:
+    """One tool call and what came back, kept for the audit trail."""
+
+    number: int
+    tool: str
+    arguments: dict
+    result: str
+    is_error: bool
+
+
+@dataclass
+class Result:
+    status: str  # "answered" | "abstained" | "max_steps" | "stuck"
+    answer: str
+    steps: list[Step] = field(default_factory=list)
+    model_calls: int = 0
+
+
+def _is_error(result: str) -> bool:
+    try:
+        return isinstance(json.loads(result), dict) and "error" in json.loads(result)
+    except json.JSONDecodeError:
+        return False
+
+
+def run(question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True) -> Result:
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": question},
+    ]
+    result = Result(status="max_steps", answer="")
+    failed_calls: set[tuple] = set()
+
+    for _ in range(max_steps):
+        reply = llm.chat(messages, model=model, tools=tools.SCHEMAS, temperature=0, num_ctx=8192)
+        result.model_calls += 1
+        message = reply["message"]
+        messages.append(message)  # the model's turn goes into the history, tool calls included
+
+        calls = message.get("tool_calls")
+        if not calls:
+            # No tool requested: this text is the model's final answer.
+            text = (message.get("content") or "").strip()
+            if not text or text.upper().startswith(DONT_KNOW):
+                result.status, result.answer = "abstained", text or f"{DONT_KNOW}: the model gave no answer."
+            else:
+                result.status, result.answer = "answered", text
+            return result
+
+        for call in calls:
+            name = call["function"]["name"]
+            args = call["function"]["arguments"]
+            signature = (name, json.dumps(args, sort_keys=True))
+            output = tools.run_tool(name, args)  # never raises: errors come back as text
+            step = Step(len(result.steps) + 1, name, args, output, _is_error(output))
+            result.steps.append(step)
+            if verbose:
+                flag = "ERROR" if step.is_error else "ok"
+                print(f"  step {step.number}: {name}({json.dumps(args)[:110]}) -> {flag}")
+
+            # Repeating a call that already failed means the model is not learning from the error.
+            # (Checking only the previous call is not enough: it can search the spec in between.)
+            if signature in failed_calls:
+                result.status = "stuck"
+                result.answer = f"{DONT_KNOW}: the agent repeated a failing call without fixing it."
+                return result
+            if step.is_error:
+                failed_calls.add(signature)
+
+            messages.append({"role": "tool", "tool_name": name, "content": output})
+
+    # Ran out of steps. We deliberately do NOT return the model's partial thinking.
+    result.status = "max_steps"
+    result.answer = f"{DONT_KNOW}: no verified answer after {max_steps} steps."
+    return result

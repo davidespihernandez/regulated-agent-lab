@@ -65,7 +65,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 4 | Local FHIR server with synthetic patients | [docs/04-fhir-server.md](docs/04-fhir-server.md), `python3 steps/04_load_fhir.py` |
 | 5 | RAG over the FHIR specification | [docs/05-rag.md](docs/05-rag.md), `steps/05a`-`05c` |
 | 6 | Tools: the model asks, our code runs (read-only FHIR search + spec search) | [docs/06-tools.md](docs/06-tools.md), `steps/06_tools.py` |
-| 7 | The agent loop | _coming_ |
+| 7 | The agent loop: decide, call a tool, observe, repeat, or abstain | [docs/07-agent-loop.md](docs/07-agent-loop.md), `core/agent.py`, `steps/07_agent.py` |
 | 8 | Evals and model comparison | _coming_ |
 | 9 | Optional: Astro packaging, Bedrock comparison, Postman | _coming_ |
 
