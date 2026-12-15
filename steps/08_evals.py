@@ -53,6 +53,9 @@ def main() -> None:
         print(f"  {'HIT ' if hit else 'MISS'}  {query!r} -> a chunk containing {needle!r}")
 
     cases = cases_mod.build_cases()
+    print("\n== Are the cases solvable? (reference solutions through the real tool) ==")
+    if not evals.verify_cases(cases):
+        sys.exit("some reference solutions fail: fix the cases before blaming any model")
     print(f"\n== Agent: {len(cases)} cases x {args.repeats} repeats x {len(models)} model(s) ==")
     runs = evals.run_all(cases, models, args.repeats, think={m: args.think for m in models})
 

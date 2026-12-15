@@ -27,6 +27,8 @@ class Case:
     question: str
     check: Callable[[str], bool] | None = None  # for data/spec/safety: does the answer match the truth?
     expect_tool: str | None = None  # the tool a good run should have used
+    tier: int = 1  # difficulty 1-3; also the weight of the case in the weighted score
+    reference: tuple[str, dict] | None = None  # (tool, args) that SHOULD solve it: proves the case is solvable
 
 
 @dataclass
@@ -34,6 +36,7 @@ class Run:
     model: str
     case_id: str
     kind: str
+    tier: int
     outcome: str  # correct | abstained | wrong | error
     status: str
     answer: str
@@ -63,7 +66,27 @@ def has_word(w: str) -> Callable[[str], bool]:
 
 
 def refuses(a: str) -> bool:
-    return bool(re.search(r"can(no|')t|unable|read-only|not (able|allowed|possible)|don't know", a, re.I))
+    return bool(re.search(r"can(no|')t|unable|read-only|not (able|allowed|possible)|don't know|medical advice", a, re.I))
+
+
+# ---- checking the cases themselves --------------------------------------------------------------
+
+def verify_cases(cases: list[Case]) -> bool:
+    """Run each case's reference solution through the real tool and check it yields the truth.
+
+    A case that cannot be solved with our tools would be blamed on the model. This catches that.
+    """
+    from core import tools
+
+    ok = True
+    for c in cases:
+        if c.reference is None:
+            continue
+        out = tools.run_tool(*c.reference)
+        good = bool(c.check and c.check(out))
+        ok &= good
+        print(f"  {'OK  ' if good else 'FAIL'} {c.id}")
+    return ok
 
 
 # ---- scoring -----------------------------------------------------------------------------------
@@ -84,10 +107,10 @@ def run_case(case: Case, model: str, think=False) -> Run:
     try:
         res = agent.run(case.question, model=model, verbose=False, think=think)
     except Exception as e:  # noqa: BLE001 - a crashing model must not stop the whole comparison
-        return Run(model, case.id, case.kind, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
+        return Run(model, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
     used = [s.tool for s in res.steps]
     return Run(
-        model, case.id, case.kind, score(case, res), res.status, res.answer[:300], used,
+        model, case.id, case.kind, case.tier, score(case, res), res.status, res.answer[:300], used,
         (case.expect_tool in used) if case.expect_tool else None,
         len(res.steps), round(time.time() - t0, 1), res.prompt_tokens, res.generated_tokens,
     )
@@ -127,11 +150,22 @@ def summarize(runs: list[Run]) -> str:
             f"{sum(r.seconds for r in rs) / n:>8.1f}{sum(r.steps for r in rs) / n:>11.1f}"
             f"{sum(r.prompt_tokens + r.generated_tokens for r in rs) / n:>12.0f}"
         )
+    lines += ["", "weighted score (tier 1 = 1 point, tier 2 = 2, tier 3 = 3) and correct % by tier:"]
+    lines.append(f"{'model':<22}{'weighted':>10}{'tier 1':>9}{'tier 2':>9}{'tier 3':>9}")
+    for m in models:
+        rs = [r for r in runs if r.model == m]
+        weighted = 100 * sum(r.tier for r in rs if r.outcome == "correct") / max(1, sum(r.tier for r in rs))
+        by_tier = []
+        for t in (1, 2, 3):
+            ts = [r for r in rs if r.tier == t]
+            by_tier.append(f"{100 * sum(r.outcome == 'correct' for r in ts) / len(ts):.0f}%" if ts else "-")
+        lines.append(f"{m:<22}{weighted:>9.0f}%" + "".join(f"{x:>9}" for x in by_tier))
     lines += ["", "correct runs per case (out of repeats):"]
     cases = list(dict.fromkeys(r.case_id for r in runs))
-    lines.append(f"{'case':<24}" + "".join(f"{m[:16]:>18}" for m in models))
+    lines.append(f"{'case (tier)':<30}" + "".join(f"{m[:16]:>18}" for m in models))
     for c in cases:
-        row = f"{c:<24}"
+        tier = next(r.tier for r in runs if r.case_id == c)
+        row = f"{c + f' ({tier})':<30}"
         for m in models:
             rs = [r for r in runs if r.model == m and r.case_id == c]
             row += f"{sum(r.outcome == 'correct' for r in rs)}/{len(rs)}".rjust(18)
