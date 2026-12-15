@@ -59,6 +59,8 @@ class Result:
     answer: str
     steps: list[Step] = field(default_factory=list)
     model_calls: int = 0
+    prompt_tokens: int = 0  # summed over every model call (history is re-sent each turn)
+    generated_tokens: int = 0
 
 
 def _is_error(result: str) -> bool:
@@ -68,7 +70,9 @@ def _is_error(result: str) -> bool:
         return False
 
 
-def run(question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True) -> Result:
+def run(
+    question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False
+) -> Result:
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": question},
@@ -77,8 +81,10 @@ def run(question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEP
     failed_calls: set[tuple] = set()
 
     for _ in range(max_steps):
-        reply = llm.chat(messages, model=model, tools=tools.SCHEMAS, temperature=0, num_ctx=8192)
+        reply = llm.chat(messages, model=model, think=think, tools=tools.SCHEMAS, temperature=0, num_ctx=8192)
         result.model_calls += 1
+        result.prompt_tokens += reply.get("prompt_eval_count", 0)
+        result.generated_tokens += reply.get("eval_count", 0)
         message = reply["message"]
         messages.append(message)  # the model's turn goes into the history, tool calls included
 

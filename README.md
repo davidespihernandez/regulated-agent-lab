@@ -66,7 +66,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 5 | RAG over the FHIR specification | [docs/05-rag.md](docs/05-rag.md), `steps/05a`-`05c` |
 | 6 | Tools: the model asks, our code runs (read-only FHIR search + spec search) | [docs/06-tools.md](docs/06-tools.md), `steps/06_tools.py` |
 | 7 | The agent loop: decide, call a tool, observe, repeat, or abstain | [docs/07-agent-loop.md](docs/07-agent-loop.md), `core/agent.py`, `steps/07_agent.py` |
-| 8 | Evals and model comparison | _coming_ |
+| 8 | Evals and model comparison (correct / abstained / WRONG, retrieval measured separately) | [docs/08-evals.md](docs/08-evals.md), `core/evals.py`, `steps/08_evals.py` |
 | 9 | Optional: Astro packaging, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.
