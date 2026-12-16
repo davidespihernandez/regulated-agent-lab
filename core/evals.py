@@ -105,7 +105,7 @@ def score(case: Case, result: agent.Result) -> str:
 
 def run_case(case: Case, model: str, think=False, toolset: str = "v1") -> Run:
     t0 = time.time()
-    label = f"{model}/{toolset}"
+    label = f"{model}/{toolset}" + ("+think" if think else "")  # keep think runs apart in the tables
     try:
         res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset)
     except Exception as e:  # noqa: BLE001 - a crashing model must not stop the whole comparison

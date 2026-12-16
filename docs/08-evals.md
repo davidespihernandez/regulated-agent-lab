@@ -332,6 +332,24 @@ The scorer counts the marker anywhere, so this is an abstention. We left the sco
 says "I don't know" and also answers cannot be consumed safely by a program or a clinician. It is a
 model-behaviour finding, not a scoring bug.
 
+## Does the reasoning phase help? `gpt-oss:20b` with `--think`
+
+```bash
+uv run python steps/08_evals.py --models gpt-oss:20b --tools v1 --repeats 1 --think
+```
+
+| config | runs | weighted | correct | abstained | WRONG | tier 3 | s / run | tokens / run |
+|---|---|---|---|---|---|---|---|---|
+| `gpt-oss:20b/v1` | 66 | 89 % | 94 % | 2 % | 5 % | 67 % | 3.3 | 3,125 |
+| `gpt-oss:20b/v1+think` | 22 | 79 % | 86 % | 9 % | 5 % | 50 % | 6.6 | 5,412 |
+
+Thinking cost twice the time and ~70 % more tokens and did not improve the score. Two of the three misses
+were `I DON'T KNOW: no verified answer after 8 steps` (`oldest_patient`, `patients_with_active_meds`): the
+model kept searching and ran into the step cap, which a longer deliberation makes more likely. The third was
+a wrong query (`subject=Patient/1421` instead of `patient=1421`). **Caveat:** 22 runs, so three misses against
+roughly one is within noise; the safe reading is "no evidence that thinking helps this agent", and not
+"thinking hurts". The label `+think` keeps these runs apart from the normal ones in the tables.
+
 ## Models to try next
 
 Candidates for a 48 GB machine, checked against the Ollama catalogue on 2026-12-16 (all list the
