@@ -285,25 +285,70 @@ Use **`gpt-oss:20b` with the v1 tools** as the default model for this lab: best 
 answers, fastest, and it fits comfortably in memory. Keep `qwen3:8b` as the "small model" reference.
 Do not use `deepseek-r1:14b` as an agent here.
 
+## Second round: gemma4, mistral-small3.2, qwen3:30b
+
+```bash
+uv run python steps/08_evals.py --models mistral-small3.2 --tools v1 --repeats 3
+uv run python steps/08_evals.py --models gemma4:26b --tools v1 --repeats 3
+uv run python steps/08_evals.py --models qwen3:30b --tools v1 --repeats 1      # slow, see below
+```
+
+A quick smoke test (one question each) came first: all three call tools, so none repeats the DeepSeek
+problem. Ranking and numbers are in the README table; this section keeps what the table cannot show.
+
+### Real errors, checked against the server
+
+| Model | Case | Said | Server says |
+|---|---|---|---|
+| `gemma4:26b` | `es_weight_latest` | 93.1 kg (Aug 2025) | 90.9 kg (2026-08-24) |
+| `mistral-small3.2` | `oldest_patient` | 1943-12-01 | 1925-12-01 |
+| `mistral-small3.2` | `build_query_active_meds` | `_sort=-date` | `_sort=-authoredon` (MedicationRequest has no `date` sort) |
+
+Each of these is stated with confidence and cites a tool call. Citing a tool is not the same as using its
+result correctly.
+
+### Fifth harness issue: `qwen3:30b` ignores `think=false`
+
+The first `qwen3:30b` run looked bad (and took 94 s per run, up to 1,073 s). The raw answers showed why:
+every one started with "Okay, let's see..." and 51 of 66 contained `</think>`. The model writes its
+chain of thought **inside the reply** even when we ask it not to think, closes it with `</think>`, then
+gives the real answer. That distorted the run in three ways:
+
+1. We store 2,000 characters, so the final answer was often cut off.
+2. The checkers read the reasoning too, which can contain `I DON'T KNOW` or a parameter name by accident.
+3. The reasoning was re-sent in the history on every turn (~8,000 tokens per run).
+
+Fix (`core/agent.py: _strip_reasoning`): keep only the text after the last `</think>`, both for the final
+answer and for the history. No other model emits that tag, so earlier results are unchanged (checked: the
+tag appears in no other saved run). After the fix: 0 leaked answers, 30 s per run, 5,400 tokens. Result
+was re-run with 1 repeat only, because the model is slow and temperature 0 makes repeats near-identical.
+The first, flawed `qwen3:30b` file is not used in any table.
+
+### A correct answer that still scores as an abstention
+
+In `spec_page_size`, `qwen3:30b` answered `_count` correctly with a quote from the spec, then kept
+"thinking" in the visible reply and added `I DON'T KNOW: ...` followed by a second version of the answer.
+The scorer counts the marker anywhere, so this is an abstention. We left the scorer alone: an output that
+says "I don't know" and also answers cannot be consumed safely by a program or a clinician. It is a
+model-behaviour finding, not a scoring bug.
+
 ## Models to try next
 
 Candidates for a 48 GB machine, checked against the Ollama catalogue on 2026-12-16 (all list the
 **tools** capability, but as the DeepSeek result shows, that badge is a claim and not a measurement).
-Sizes are the default download.
+Sizes are the default download. Already tested above: `qwen3:30b`, `mistral-small3.2`, `gemma4:26b`.
 
 | Model | Size | Why try it |
 |---|---|---|
-| `qwen3:30b` | 19 GB | Same family as our small baseline, mixture-of-experts: does size alone help? |
-| `mistral-small3.2` | 15 GB | Dense 24B, strong at function calling, different training lineage |
-| `gemma4:26b` | 16 GB | Newer Gemma; the earlier `gemma3` had no tools badge, this one does |
 | `glm-4.7-flash` | 19 GB | Reasoning model aimed at agentic use |
 | `nemotron-3-nano` | 18 GB | NVIDIA, reasoning plus tools, aimed at agents |
 | `granite4` | 2 GB | IBM, small and enterprise-oriented: how far does a tiny model go? |
+| `gpt-oss:20b --think` | (installed) | Same model with its reasoning phase on: accuracy vs tokens and seconds |
 
 Run the ones you have pulled with:
 
 ```bash
-uv run python steps/08_evals.py --models qwen3:30b,mistral-small3.2 --tools v1 --repeats 3
+uv run python steps/08_evals.py --models glm-4.7-flash,granite4 --tools v1 --repeats 3
 ```
 
 Reasoning models can also be run with `--think`; expect more tokens and seconds per run.

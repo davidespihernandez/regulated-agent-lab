@@ -79,6 +79,18 @@ def _is_error(result: str) -> bool:
         return False
 
 
+def _strip_reasoning(text: str) -> str:
+    """Keep only the final answer of a model that writes its reasoning inside the reply.
+
+    Some thinking models (we saw it with qwen3:30b) ignore `think=false` and put their chain of thought
+    in `content`, closed by `</think>`, followed by the real answer. The reasoning is not the answer:
+    it can mention "I DON'T KNOW" or a parameter name without meaning it, and re-sending it on every
+    turn inflates the context (qwen3:30b used ~8,000 tokens per run before this fix). Models that do not
+    emit the tag are unaffected (their text has no `</think>`), so earlier results stay valid.
+    """
+    return text.rsplit("</think>", 1)[-1].strip() if "</think>" in text else text
+
+
 def run(
     question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False, toolset: str = "v1"
 ) -> Result:
@@ -96,6 +108,7 @@ def run(
         result.prompt_tokens += reply.get("prompt_eval_count", 0)
         result.generated_tokens += reply.get("eval_count", 0)
         message = reply["message"]
+        message["content"] = _strip_reasoning(message.get("content") or "")
         messages.append(message)  # the model's turn goes into the history, tool calls included
 
         calls = message.get("tool_calls")

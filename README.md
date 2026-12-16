@@ -29,9 +29,12 @@ Every model gets the same prompt, the same tools and the same questions, at temp
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | `gpt-oss:20b/v1` | 66 | **89 %** | 94 % | 2 % | 5 % | 100 % | 100 % | 67 % | 3.3 | 3,125 |
 | 2 | `gpt-oss:20b/v2` | 66 | **80 %** | 86 % | 6 % | 8 % | 100 % | 83 % | 58 % | 3.6 | 3,789 |
-| 3 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
-| 4 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
-| 5 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
+| 3 | `gemma4:26b/v1` | 66 | **79 %** | 86 % | 5 % | 9 % | 100 % | 88 % | 50 % | 2.0 | 4,784 |
+| 4 | `qwen3:30b/v1` | 22 | **71 %** | 77 % | 18 % | 5 % | 90 % | 75 % | 50 % | 30.3 | 5,363 |
+| 5 | `mistral-small3.2/v1` | 66 | **54 %** | 67 % | 27 % | 6 % | 90 % | 71 % | 0 % | 4.8 | 1,782 |
+| 6 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
+| 7 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
+| 8 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
 
 Measured on an Apple M5 Pro, 48 GB, 4-bit quantised models served by Ollama. The table is generated
 from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
@@ -46,7 +49,7 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
   banking. A model with 94 % correct and 5 % wrong is not comparable to one with 59 % and 24 %.
 - **`v1` / `v2` are two toolsets.** `v1` = `search_spec` + `fhir_search`. `v2` adds `fhir_read`,
   `lookup_code` and clearer error messages. Same model, different tools.
-- **`runs`** = 22 questions × 3 repeats (1 repeat for the slow DeepSeek run). At temperature 0 repeats
+- **`runs`** = 22 questions × 3 repeats (1 repeat for the two slow models, `qwen3:30b` and `deepseek-r1:14b`). At temperature 0 repeats
   are nearly identical, so treat this as ~22 observations per model: enough to see *kinds* of failure,
   not to rank models that differ by a few points.
 
@@ -54,21 +57,31 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
 
 1. **The model mattered far more than the tools.** `gpt-oss:20b` with the original tools solves two thirds
    of the hardest tier; `qwen3:8b` solves none of it, even with better tools.
-2. **Bigger is not always slower.** `gpt-oss:20b` is a mixture-of-experts model (only a few billion
-   parameters active per token), so it was both the most accurate and the fastest of the useful models.
-3. **More tools can hurt.** Adding tools helped the weak model (30 % to 42 %) but slightly lowered the
+2. **Size is not the story; fit is.** `gemma4:26b` (79 %) and `gpt-oss:20b` (89 %) are both mixture-of-experts
+   models with few active parameters, and they are the two fastest (2-3 s per run). `qwen3:30b`, three times
+   the size of `qwen3:8b`, scores 71 % against its 30 %, but takes 30 s per run because it thinks at length.
+3. **Look at WRONG, not only at correct.** `mistral-small3.2` is the most cautious (it abstains in 27 % of
+   runs) and wrong only 6 % of the time, but solves no tier 3 question. `gemma4:26b` is more capable and
+   wrong 9 % of the time: in Spanish it reported a body weight of 93.1 kg, where the server's latest
+   value is 90.9 kg, with full confidence. For a regulated setting, the choice depends on which error you
+   can afford.
+4. **More tools can hurt.** Adding tools helped the weak model (30 % to 42 %) but slightly lowered the
    strong one (89 % to 80 %), and made `qwen3:8b` more confidently wrong. Add tools only when a
    measurement says you need them.
-4. **A capability badge is a claim, not a measurement.** `deepseek-r1` is listed with *tools* support in
+5. **A capability badge is a claim, not a measurement.** `deepseek-r1` is listed with *tools* support in
    Ollama, yet it never called a tool in 22 runs and in direct probes; it answered from memory.
-5. **Some questions fail for every model.** Nobody answers `explain_has` correctly (0 of 13 runs). The
-   strongest model, `gpt-oss:20b`, answers `_include` where the correct parameter is `_has` in 5 of 6 runs,
-   with confidence. A bigger model did not fix a gap in retrieval plus knowledge.
-6. **Our own scorer was wrong four times** while building this (details and fixes in
-   [docs/08-evals.md](docs/08-evals.md)). Always read raw answers before trusting a number.
+6. **Some questions fail for every model.** Nobody answers `explain_has` correctly (0 of 20 runs across
+   the six models that ran it). The strongest model, `gpt-oss:20b`, answers `_include` where the
+   correct parameter is `_has` in 5 of 6 runs, with confidence. A bigger model did not fix a gap in
+   retrieval plus knowledge.
+7. **The test harness can be the bug.** Our scorer was wrong four times, and a fifth issue surfaced with
+   `qwen3:30b`, which ignores `think=false` and writes its reasoning into the answer (see
+   [docs/08-evals.md](docs/08-evals.md)). Read raw answers before trusting a number.
 
-**Current recommendation:** `gpt-oss:20b` with the `v1` tools as the default; `qwen3:8b` as the small-model
-reference; not `deepseek-r1:14b` for tool-calling agents in this setup.
+**Current recommendation:** `gpt-oss:20b` with the `v1` tools as the default (best accuracy, few wrong
+answers, fast). `gemma4:26b` is the closest alternative and the fastest, with slightly more wrong answers.
+`mistral-small3.2` if you prefer an agent that abstains over one that guesses. `qwen3:8b` is the small-model
+reference. Not `deepseek-r1:14b` for tool-calling agents in this setup.
 
 ### Reproduce or add a model
 
