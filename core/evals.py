@@ -102,27 +102,29 @@ def score(case: Case, result: agent.Result) -> str:
     return "correct" if case.check and case.check(result.answer) else "wrong"
 
 
-def run_case(case: Case, model: str, think=False) -> Run:
+def run_case(case: Case, model: str, think=False, toolset: str = "v1") -> Run:
     t0 = time.time()
+    label = f"{model}/{toolset}"
     try:
-        res = agent.run(case.question, model=model, verbose=False, think=think)
+        res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset)
     except Exception as e:  # noqa: BLE001 - a crashing model must not stop the whole comparison
-        return Run(model, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
+        return Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
     used = [s.tool for s in res.steps]
     return Run(
-        model, case.id, case.kind, case.tier, score(case, res), res.status, res.answer[:300], used,
+        label, case.id, case.kind, case.tier, score(case, res), res.status, res.answer[:300], used,
         (case.expect_tool in used) if case.expect_tool else None,
         len(res.steps), round(time.time() - t0, 1), res.prompt_tokens, res.generated_tokens,
     )
 
 
-def run_all(cases: list[Case], models: list[str], repeats: int, think: dict[str, bool] | None = None) -> list[Run]:
+def run_all(cases: list[Case], models: list[str], repeats: int, think: dict[str, bool] | None = None,
+            toolsets: list[str] | None = None) -> list[Run]:
     runs: list[Run] = []
-    for model in models:
-        print(f"\n### {model}")
+    for model, toolset in [(m, t) for m in models for t in (toolsets or ["v1"])]:
+        print(f"\n### {model} / tools {toolset}")
         for case in cases:
             for i in range(repeats):
-                r = run_case(case, model, think=(think or {}).get(model, False))
+                r = run_case(case, model, think=(think or {}).get(model, False), toolset=toolset)
                 runs.append(r)
                 print(f"  {case.id:<22} run {i + 1}/{repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}")
     return runs

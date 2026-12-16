@@ -162,11 +162,12 @@ SCHEMAS = [
 ]
 
 
-def run_tool(name: str, arguments: dict | str) -> str:
+def run_tool(name: str, arguments: dict | str, registry: dict | None = None) -> str:
     """Execute a tool call requested by the model. Never raises: problems come back as text."""
-    fn = REGISTRY.get(name)
+    registry = REGISTRY if registry is None else registry
+    fn = registry.get(name)
     if fn is None:
-        return _error(f"unknown tool {name!r}; available: {sorted(REGISTRY)}")
+        return _error(f"unknown tool {name!r}; available: {sorted(registry)}")
     try:
         if isinstance(arguments, str):
             arguments = json.loads(arguments)
@@ -177,3 +178,80 @@ def run_tool(name: str, arguments: dict | str) -> str:
         return _error(str(e))
     except OSError as e:  # the server did not answer at all (down, refused, timeout)
         return _error(f"cannot reach the service behind {name}: {e}")
+
+
+# ======================================================================================================
+# Toolset v2 (step 8 experiment). v1 above is untouched so the two can be compared on the same cases.
+# The changes are generic tool-design improvements, none of them mentions an evaluation case:
+#   1. error messages that name the mistake (the model put the resource type inside `query`)
+#   2. fhir_read: read one resource by id, as any FHIR client can
+#   3. lookup_code: resolve a clinical term to the codes this server actually uses (a terminology service)
+# ======================================================================================================
+
+_ID = re.compile(r"^[A-Za-z0-9\-.]{1,64}$")
+_CODEABLE = {"Observation": "code", "Condition": "code", "Procedure": "code",
+             "MedicationRequest": "medicationCodeableConcept"}
+
+
+def fhir_search_v2(resource_type: str, query: str = "") -> str:
+    """Same search as v1, but a malformed query gets an error that explains what to change."""
+    q = (query or "").strip()
+    if "?" in q or q.split("=", 1)[0] in ALLOWED_RESOURCES or "/" in q.split("=", 1)[0]:
+        return _error("query must contain only search parameters like 'name=value&name2=value2'. "
+                      "Do not include the resource type, a path or '?' in it: the resource type goes in "
+                      "the resource_type argument.")
+    return fhir_search(resource_type, query)
+
+
+def fhir_read(resource_type: str, id: str) -> str:
+    """Read one resource by its id (GET /<type>/<id>) and return the same compact summary."""
+    if resource_type not in ALLOWED_RESOURCES:
+        return _error(f"resource_type must be one of {ALLOWED_RESOURCES}, got {resource_type!r}")
+    if not _ID.match(str(id)):
+        return _error("id must be a plain FHIR id such as '1421'")
+    resource = fhir.read(resource_type, str(id))
+    return json.dumps(SUMMARIZERS[resource_type](resource), ensure_ascii=False)
+
+
+def lookup_code(term: str, resource_type: str = "Observation") -> str:
+    """Which codes does THIS server use for a clinical term? Distinct (code, display) pairs with counts."""
+    if resource_type not in _CODEABLE:
+        return _error(f"resource_type must be one of {sorted(_CODEABLE)}")
+    if not term.strip():
+        return _error("term must not be empty")
+    bundle = fhir.search(resource_type, **{"code:text": term.strip(), "_count": 100})
+    found: dict[tuple, int] = {}
+    for r in fhir.entries(bundle):
+        for coding in (r.get(_CODEABLE[resource_type], {}).get("coding") or [])[:1]:
+            key = (coding.get("code"), coding.get("display"))
+            found[key] = found.get(key, 0) + 1
+    codes = [{"code": c, "display": d, "seen_in_sample": n} for (c, d), n in sorted(found.items(), key=lambda x: -x[1])]
+    return json.dumps({"term": term, "resource_type": resource_type, "codes": codes[:10],
+                       "note": "text matching works on the start of the display text; "
+                               "use a returned code with the 'code' search parameter"}, ensure_ascii=False)
+
+
+REGISTRY_V2 = {"search_spec": search_spec, "fhir_search": fhir_search_v2,
+               "fhir_read": fhir_read, "lookup_code": lookup_code}
+
+SCHEMAS_V2 = SCHEMAS + [
+    {"type": "function", "function": {
+        "name": "fhir_read",
+        "description": "Read ONE resource by its id. Read-only. Use it when you already know the id.",
+        "parameters": {"type": "object", "properties": {
+            "resource_type": {"type": "string", "enum": ALLOWED_RESOURCES},
+            "id": {"type": "string", "description": "the resource id"},
+        }, "required": ["resource_type", "id"]},
+    }},
+    {"type": "function", "function": {
+        "name": "lookup_code",
+        "description": ("Find which codes this server uses for a clinical term (a measurement, diagnosis, "
+                        "medication or procedure). Returns code and display name pairs."),
+        "parameters": {"type": "object", "properties": {
+            "term": {"type": "string", "description": "the clinical term to look up"},
+            "resource_type": {"type": "string", "enum": sorted(_CODEABLE), "description": "default Observation"},
+        }, "required": ["term"]},
+    }},
+]
+
+TOOLSETS = {"v1": (REGISTRY, SCHEMAS), "v2": (REGISTRY_V2, SCHEMAS_V2)}

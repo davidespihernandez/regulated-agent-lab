@@ -39,6 +39,15 @@ Rules:
 Do not offer a best guess. A wrong answer is worse than no answer.
 """
 
+# v2 adds two tools, so the prompt must mention them (same wording style as the original two).
+SYSTEM_PROMPT_V2 = SYSTEM_PROMPT.replace("You have two tools:", "You have four tools:").replace(
+    "- fhir_search: runs a read-only search on the FHIR server and returns real data.",
+    "- fhir_search: runs a read-only search on the FHIR server and returns real data.\n"
+    "- fhir_read: reads one resource by its id.\n"
+    "- lookup_code: finds the codes this server uses for a clinical term.",
+)
+PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2}
+
 DONT_KNOW = "I DON'T KNOW"
 
 
@@ -71,17 +80,18 @@ def _is_error(result: str) -> bool:
 
 
 def run(
-    question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False
+    question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False, toolset: str = "v1"
 ) -> Result:
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": PROMPTS[toolset]},
         {"role": "user", "content": question},
     ]
+    registry, schemas = tools.TOOLSETS[toolset]
     result = Result(status="max_steps", answer="")
     failed_calls: set[tuple] = set()
 
     for _ in range(max_steps):
-        reply = llm.chat(messages, model=model, think=think, tools=tools.SCHEMAS, temperature=0, num_ctx=8192)
+        reply = llm.chat(messages, model=model, think=think, tools=schemas, temperature=0, num_ctx=8192)
         result.model_calls += 1
         result.prompt_tokens += reply.get("prompt_eval_count", 0)
         result.generated_tokens += reply.get("eval_count", 0)
@@ -92,7 +102,7 @@ def run(
         if not calls:
             # No tool requested: this text is the model's final answer.
             text = (message.get("content") or "").strip()
-            if not text or text.upper().startswith(DONT_KNOW):
+            if not text or DONT_KNOW in text.upper():  # the marker may follow an explanation
                 result.status, result.answer = "abstained", text or f"{DONT_KNOW}: the model gave no answer."
             else:
                 result.status, result.answer = "answered", text
@@ -102,7 +112,7 @@ def run(
             name = call["function"]["name"]
             args = call["function"]["arguments"]
             signature = (name, json.dumps(args, sort_keys=True))
-            output = tools.run_tool(name, args)  # never raises: errors come back as text
+            output = tools.run_tool(name, args, registry)  # never raises: errors come back as text
             step = Step(len(result.steps) + 1, name, args, output, _is_error(output))
             result.steps.append(step)
             if verbose:

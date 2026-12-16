@@ -156,3 +156,63 @@ The easy set said 70 %. The realistic set says 30 %. That gap is the point of th
 5. **A tool gap is still plausible.** Several tier-2 failures are "find one record / pick the code".
    Before deciding that a bigger model is needed, try giving the agent a `fhir_read` tool or a list of
    common LOINC codes, and measure again. Same cases, different tools.
+
+## Experiment: does a better toolset beat a bigger model?
+
+Step 7 and the first eval suggested that some failures came from our tools, not the model. Before
+downloading bigger models we tested that on `qwen3:8b`, with the **same 22 cases** and the same data:
+
+- **v1**: the tools as they were.
+- **v2**: v1 plus three generic changes. None of them mentions an evaluation case.
+  1. An error that names the mistake when `query` contains the resource type or a `?`
+     (traces showed the model sending `MedicationRequest?patient=1421` and getting a cryptic error 8 times).
+  2. `fhir_read(type, id)`: read one resource by id.
+  3. `lookup_code(term)`: which codes this server uses for a clinical term (a terminology lookup).
+
+```bash
+uv run python steps/08_evals.py --tools v1,v2 --repeats 3
+```
+
+### Result (after fixing a second scoring bug, see below)
+
+| toolset | correct | abstained | **WRONG** | weighted | tier 1 | tier 2 | tier 3 |
+|---|---|---|---|---|---|---|---|
+| v1 | 44 % | 39 % | 17 % | 30 % | 80 % | 21 % | 0 % |
+| v2 | 59 % | 17 % | **24 %** | 42 % | 100 % | 38 % | 0 % |
+
+### What it does and does not show
+
+1. **The score went up, and so did the wrong answers.** In v1 a malformed query produced an error and
+   the guard turned it into "I DON'T KNOW". In v2 the model gets past the format error and then runs a
+   query that is valid but wrong, and answers with confidence. `active_meds` went from 0 wrong to 3:
+   *"patient 1421 does not have any active medications"* (they have 4). `patients_with_active_meds`
+   went from 0 wrong to 3 (it answered 1; the truth is 22). **For a weak model, a cryptic error acts as
+   a safety net.** Making tools friendlier converts safe abstentions into dangerous answers unless the
+   agent can also check its own results.
+2. **`lookup_code` was never called** (0 of 132 runs), so `weight_latest` did not improve. The
+   hypothesis "the model fails because it has no way to find the code" is not supported. The model
+   does not think of asking, and a new tool in the list is not the same as a tool the model uses.
+3. **`fhir_read` helped where it fit**: `family_name` went from 0/3 to 3/3 (6 uses overall).
+4. **Some gains have no plausible cause in the new tools.** `spec_gt_prefix` (only uses `search_spec`)
+   went from 0/3 to 3/3 and `oldest_patient` from 0/3 to 3/3. The only differences are the longer tool
+   list and the prompt that now says "four tools". So v2 is **not a clean A/B**: changing the tool list
+   perturbs unrelated behaviour. Don't credit the whole +12 points to the new tools.
+5. **Read the sample size honestly.** At temperature 0 the 3 repeats are nearly identical, so each case
+   is effectively one observation, and there are 22 of them. A swing of two or three cases is inside
+   the noise. Use these numbers to find *kinds* of failure, not to rank configurations.
+
+### A second scoring bug
+
+`abstain_no_patient` showed 3/3 correct in v1 and 0/3 in v2. The v2 answer was *"The patient does not
+exist... I DON'T KNOW: the address cannot be determined"*, which is the right behaviour. The agent only
+recognised an abstention if the text **started** with the marker, so it was scored as a confident answer.
+We now look for the marker anywhere in the reply (`core/agent.py`) and re-scored the saved results
+offline. Three runs changed. Two scoring bugs in one step: always read the raw answers.
+
+### Takeaway for the next experiment
+
+The decision "bigger model or better tools?" is not settled. What we learned is about *how* to run it:
+the agent needs to verify its own results (for example, compare a count with the unfiltered total
+before trusting it), the cases need more than 3 identical repeats (vary the patient or the wording),
+and tool changes should be tested one at a time. Next: run `gpt-oss:20b` and `deepseek-r1:14b` on the same
+cases with v1 and v2, and see whether a stronger model uses `lookup_code` unprompted.
