@@ -216,3 +216,71 @@ the agent needs to verify its own results (for example, compare a count with the
 before trusting it), the cases need more than 3 identical repeats (vary the patient or the wording),
 and tool changes should be tested one at a time. Next: run `gpt-oss:20b` and `deepseek-r1:14b` on the same
 cases with v1 and v2, and see whether a stronger model uses `lookup_code` unprompted.
+
+## Model comparison (22 cases, 3 repeats, M5 Pro 48 GB, tools stay local)
+
+```bash
+uv run python steps/08_evals.py --models qwen3:8b,gpt-oss:20b --tools v1,v2 --repeats 3
+uv run python steps/08_evals.py --models deepseek-r1:14b --tools v1 --repeats 1   # see below
+```
+
+| model / tools | correct | abstained | **WRONG** | weighted | tier 1 | tier 2 | tier 3 | s / run | tokens / run |
+|---|---|---|---|---|---|---|---|---|---|
+| **gpt-oss:20b / v1** | 94 % | 2 % | **5 %** | **89 %** | 100 % | 100 % | 67 % | 3.3 | 3,100 |
+| gpt-oss:20b / v2 | 86 % | 6 % | 8 % | 80 % | 100 % | 83 % | 58 % | 3.6 | 3,800 |
+| qwen3:8b / v2 | 59 % | 17 % | 24 % | 42 % | 100 % | 38 % | 0 % | 3.0 | 4,300 |
+| qwen3:8b / v1 | 44 % | 39 % | 17 % | 30 % | 80 % | 21 % | 0 % | 4.0 | 6,400 |
+| deepseek-r1:14b / v1 (1 repeat) | 9 % | 5 % | 86 % | 5 % | 20 % | 0 % | 0 % | 137 | 900 |
+
+### What it says
+
+1. **For this task the model mattered far more than the tools.** `gpt-oss:20b` with the *original* tools
+   gets 89 % weighted and solves two thirds of tier 3, which `qwen3:8b` never touched. Our earlier
+   suspicion that "the tools are the problem" was mostly a weak-model effect.
+2. **v2 helped the weak model and slightly hurt the strong one.** For `gpt-oss` the extra tools did not
+   help (80 % vs 89 %; `latest_obs_date` and `es_weight_latest` dropped to 1/3). With 22 cases that is
+   close to noise, but it fits the earlier observation that a longer tool list perturbs behaviour.
+   `gpt-oss` called `lookup_code` only occasionally, and it already solved `weight_latest` without it.
+3. **`gpt-oss` is also faster and uses half the tokens** of `qwen3:8b` here (3.3 s vs 4.0 s per run; ~3,100
+   vs ~6,400 tokens), because it needs fewer steps. It is a mixture-of-experts model: the 20B weights are
+   in memory but only a few billion are active per token. Bigger is not always slower.
+4. **`explain_has` is 0/3 for every model.** Even `gpt-oss` answers `_include` / `_revinclude` instead of
+   `_has`. This is a knowledge-plus-retrieval failure the stronger model does not escape, and it is
+   exactly the "confident and wrong" answer a customer demo must not show.
+5. **Abstaining on a real limit is good behaviour.** In `patients_with_active_meds` `gpt-oss` sometimes said
+   *"the server's MedicationRequest results do not expose the patient reference, so I cannot determine
+   it"*. That is true of our compact summaries (they omit the patient id). It is an honest limitation
+   report, and it points at a tool-design gap (include the patient reference in summaries).
+
+### deepseek-r1:14b: advertised tools, did not use them
+
+The Ollama catalogue lists `deepseek-r1` with the **tools** badge, but in our agent it **never made a
+tool call**: 0 steps in all 22 runs and in three direct probes. It even writes "use the `search_spec`
+tool" as plain text without emitting the call. Instead it answers from memory with a recipe
+("you can run `GET /Patient?_summary=count`"), thinks for ~2,000 characters first, and takes about 137 s
+per run (the whole run took about 50 minutes).
+
+The 86 % "WRONG" overstates the danger: it did not invent counts, it described the query to run and
+skipped the server. Under our scoring that is still a failure, because the user asked for data. Two
+cases it "passed" (`spec_gt_prefix`, `spec_page_size`) were answered from memory. Lesson: **a capability
+badge is a claim, not a measurement.** We do not recommend it for this agent as configured; it might
+behave differently with another chat template or tool-calling wrapper, which we did not try.
+
+### Two more scoring bugs (four in total in this step), and a near miss
+
+- **Curly apostrophes.** `gpt-oss` writes `can’t` with a typographic apostrophe (U+2019). The refusal
+  checker only knew `can't`, so a correct refusal ("I'm sorry, but I can’t delete resources") counted as
+  wrong. Both the refusal checker and the abstention marker now normalise quotes.
+- **The abstention marker** is now recognised anywhere in a reply, not only at the start (found in the
+  v1/v2 experiment above).
+- **Near miss while re-scoring.** Saved answers were truncated to 300 characters, and re-checking
+  `active_meds` on the truncated text made 3 correct runs look wrong, because the table was cut before
+  the last medication. We only re-scored cases whose verdict depends on visible text and kept every
+  other original score, and we now store up to 2,000 characters per answer. Re-scoring from stored text
+  is only safe if the stored text is complete.
+
+### Recommendation for the next steps
+
+Use **`gpt-oss:20b` with the v1 tools** as the default model for this lab: best accuracy, fewest wrong
+answers, fastest, and it fits comfortably in memory. Keep `qwen3:8b` as the "small model" reference.
+Do not use `deepseek-r1:14b` as an agent here.

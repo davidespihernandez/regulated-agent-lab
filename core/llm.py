@@ -10,7 +10,7 @@ import urllib.request
 from collections.abc import Iterator
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-DEFAULT_MODEL = os.environ.get("LAB_MODEL", "qwen3:8b")
+DEFAULT_MODEL = os.environ.get("LAB_MODEL", "qwen3:8b")  # export LAB_MODEL=gpt-oss:20b to switch
 
 
 def _post(path: str, payload: dict):

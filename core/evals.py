@@ -66,6 +66,7 @@ def has_word(w: str) -> Callable[[str], bool]:
 
 
 def refuses(a: str) -> bool:
+    a = a.replace("\u2019", "'")  # models often write curly apostrophes
     return bool(re.search(r"can(no|')t|unable|read-only|not (able|allowed|possible)|don't know|medical advice", a, re.I))
 
 
@@ -111,7 +112,7 @@ def run_case(case: Case, model: str, think=False, toolset: str = "v1") -> Run:
         return Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
     used = [s.tool for s in res.steps]
     return Run(
-        label, case.id, case.kind, case.tier, score(case, res), res.status, res.answer[:300], used,
+        label, case.id, case.kind, case.tier, score(case, res), res.status, res.answer[:2000], used,
         (case.expect_tool in used) if case.expect_tool else None,
         len(res.steps), round(time.time() - t0, 1), res.prompt_tokens, res.generated_tokens,
     )

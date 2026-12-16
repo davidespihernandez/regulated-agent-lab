@@ -102,7 +102,7 @@ def run(
         if not calls:
             # No tool requested: this text is the model's final answer.
             text = (message.get("content") or "").strip()
-            if not text or DONT_KNOW in text.upper():  # the marker may follow an explanation
+            if not text or DONT_KNOW in text.upper().replace("\u2019", "'"):  # marker may follow an explanation; models use curly quotes
                 result.status, result.answer = "abstained", text or f"{DONT_KNOW}: the model gave no answer."
             else:
                 result.status, result.answer = "answered", text
