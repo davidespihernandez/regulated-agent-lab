@@ -284,3 +284,26 @@ behave differently with another chat template or tool-calling wrapper, which we 
 Use **`gpt-oss:20b` with the v1 tools** as the default model for this lab: best accuracy, fewest wrong
 answers, fastest, and it fits comfortably in memory. Keep `qwen3:8b` as the "small model" reference.
 Do not use `deepseek-r1:14b` as an agent here.
+
+## Models to try next
+
+Candidates for a 48 GB machine, checked against the Ollama catalogue on 2026-12-16 (all list the
+**tools** capability, but as the DeepSeek result shows, that badge is a claim and not a measurement).
+Sizes are the default download.
+
+| Model | Size | Why try it |
+|---|---|---|
+| `qwen3:30b` | 19 GB | Same family as our small baseline, mixture-of-experts: does size alone help? |
+| `mistral-small3.2` | 15 GB | Dense 24B, strong at function calling, different training lineage |
+| `gemma4:26b` | 16 GB | Newer Gemma; the earlier `gemma3` had no tools badge, this one does |
+| `glm-4.7-flash` | 19 GB | Reasoning model aimed at agentic use |
+| `nemotron-3-nano` | 18 GB | NVIDIA, reasoning plus tools, aimed at agents |
+| `granite4` | 2 GB | IBM, small and enterprise-oriented: how far does a tiny model go? |
+
+Run the ones you have pulled with:
+
+```bash
+uv run python steps/08_evals.py --models qwen3:30b,mistral-small3.2 --tools v1 --repeats 3
+```
+
+Reasoning models can also be run with `--think`; expect more tokens and seconds per run.

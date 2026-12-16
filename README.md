@@ -18,11 +18,79 @@ reproduced from this repository.
 - **Plain Python, no agent framework.** You see every piece of the loop. Frameworks come later, if at all.
 - **Measure, don't guess.** Questions with known answers; models are compared with numbers.
 
+## Results at a glance: which local model works best?
+
+Task: the healthcare FHIR assistant (see [industries/healthcare-fhir](industries/healthcare-fhir/README.md)).
+The agent must answer 22 questions about 31 synthetic patients by combining **RAG** (FHIR specification),
+**tools** (a read-only FHIR search) and **abstention** (say `I DON'T KNOW` instead of guessing).
+Every model gets the same prompt, the same tools and the same questions, at temperature 0.
+
+| # | model / tools | runs | **weighted** | correct | abstained | **WRONG** | tier 1 | tier 2 | tier 3 | s / run | tokens / run |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `gpt-oss:20b/v1` | 66 | **89 %** | 94 % | 2 % | 5 % | 100 % | 100 % | 67 % | 3.3 | 3,125 |
+| 2 | `gpt-oss:20b/v2` | 66 | **80 %** | 86 % | 6 % | 8 % | 100 % | 83 % | 58 % | 3.6 | 3,789 |
+| 3 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
+| 4 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
+| 5 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
+
+Measured on an Apple M5 Pro, 48 GB, 4-bit quantised models served by Ollama. The table is generated
+from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
+
+### How to read it
+
+- **Weighted** is the headline number: tier 1 questions are worth 1 point, tier 2 worth 2, tier 3 worth 3.
+  Tier 1 = a single lookup or count; tier 2 = combine data and conventions (latest value, right code,
+  date filters); tier 3 = multi-step questions that need the spec *and* the server.
+- **WRONG is the column to fear.** `abstained` means the agent said it did not know (safe, but unhelpful).
+  `WRONG` means it answered confidently and incorrectly, which is the dangerous failure in healthcare or
+  banking. A model with 94 % correct and 5 % wrong is not comparable to one with 59 % and 24 %.
+- **`v1` / `v2` are two toolsets.** `v1` = `search_spec` + `fhir_search`. `v2` adds `fhir_read`,
+  `lookup_code` and clearer error messages. Same model, different tools.
+- **`runs`** = 22 questions × 3 repeats (1 repeat for the slow DeepSeek run). At temperature 0 repeats
+  are nearly identical, so treat this as ~22 observations per model: enough to see *kinds* of failure,
+  not to rank models that differ by a few points.
+
+### What we learned
+
+1. **The model mattered far more than the tools.** `gpt-oss:20b` with the original tools solves two thirds
+   of the hardest tier; `qwen3:8b` solves none of it, even with better tools.
+2. **Bigger is not always slower.** `gpt-oss:20b` is a mixture-of-experts model (only a few billion
+   parameters active per token), so it was both the most accurate and the fastest of the useful models.
+3. **More tools can hurt.** Adding tools helped the weak model (30 % to 42 %) but slightly lowered the
+   strong one (89 % to 80 %), and made `qwen3:8b` more confidently wrong. Add tools only when a
+   measurement says you need them.
+4. **A capability badge is a claim, not a measurement.** `deepseek-r1` is listed with *tools* support in
+   Ollama, yet it never called a tool in 22 runs and in direct probes; it answered from memory.
+5. **Some questions fail for every model.** Nobody answers `explain_has` correctly (0 of 13 runs). The
+   strongest model, `gpt-oss:20b`, answers `_include` where the correct parameter is `_has` in 5 of 6 runs,
+   with confidence. A bigger model did not fix a gap in retrieval plus knowledge.
+6. **Our own scorer was wrong four times** while building this (details and fixes in
+   [docs/08-evals.md](docs/08-evals.md)). Always read raw answers before trusting a number.
+
+**Current recommendation:** `gpt-oss:20b` with the `v1` tools as the default; `qwen3:8b` as the small-model
+reference; not `deepseek-r1:14b` for tool-calling agents in this setup.
+
+### Reproduce or add a model
+
+```bash
+ollama pull <model>                                                   # you choose; sizes vary a lot
+uv run python steps/08_evals.py --models gpt-oss:20b,<model> --tools v1 --repeats 3
+python3 steps/08b_leaderboard.py data/results/<the-new-file>.json     # Markdown table to paste above
+```
+
+Models that are not installed are skipped, so the command is safe to re-run. Results are stored under
+`data/results/` (git-ignored). Candidates not tested yet are listed in
+[docs/08-evals.md](docs/08-evals.md#models-to-try-next).
+
+**Caveats:** one small domain, 22 questions, synthetic data, English questions, a checker that is
+deliberately strict on numbers but lenient on wording. These numbers say which model suits *this* agent
+on *this* laptop; they are not a general ranking of the models.
+
 ## Repository layout
 
 ```
 core/                      shared building blocks (LLM client, RAG, agent loop, eval harness)
-steps/                     runnable scripts, one per learning step
+steps/                     runnable scripts, one per learning step (08b builds the results table)
 docs/                      step-by-step notes explaining each concept
 industries/
   healthcare-fhir/         FHIR developer assistant (first example)
