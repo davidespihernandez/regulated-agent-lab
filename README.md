@@ -29,15 +29,20 @@ Every model gets the same prompt, the same tools and the same questions, at temp
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | `gpt-oss:20b/v1` | 66 | **89 %** | 94 % | 2 % | 5 % | 100 % | 100 % | 67 % | 3.3 | 3,125 |
 | 2 | `gpt-oss:20b/v2` | 66 | **80 %** | 86 % | 6 % | 8 % | 100 % | 83 % | 58 % | 3.6 | 3,789 |
-| 3 | `gemma4:26b/v1` | 66 | **79 %** | 86 % | 5 % | 9 % | 100 % | 88 % | 50 % | 2.0 | 4,784 |
-| 4 | `qwen3:30b/v1` | 22 | **71 %** | 77 % | 18 % | 5 % | 90 % | 75 % | 50 % | 30.3 | 5,363 |
-| 5 | `mistral-small3.2/v1` | 66 | **54 %** | 67 % | 27 % | 6 % | 90 % | 71 % | 0 % | 4.8 | 1,782 |
-| 6 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
-| 7 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
-| 8 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
+| 3 | `gpt-oss:20b/v1+think` | 22 | **79 %** | 86 % | 9 % | 5 % | 100 % | 88 % | 50 % | 6.6 | 5,412 |
+| 4 | `gemma4:26b/v1` | 66 | **79 %** | 86 % | 5 % | 9 % | 100 % | 88 % | 50 % | 2.0 | 4,784 |
+| 5 | `qwen3:30b/v1` | 22 | **71 %** | 77 % | 18 % | 5 % | 90 % | 75 % | 50 % | 30.3 | 5,363 |
+| 6 | `mistral-small3.2/v1` | 66 | **54 %** | 67 % | 27 % | 6 % | 90 % | 71 % | 0 % | 4.8 | 1,782 |
+| 7 | `glm-4.7-flash/v1` | 66 | **54 %** | 67 % | 24 % | 9 % | 93 % | 62 % | 8 % | 6.0 | 9,527 |
+| 8 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
+| 9 | `nemotron-3-nano/v1` | 22 | **39 %** | 55 % | 32 % | 14 % | 90 % | 38 % | 0 % | 5.5 | 10,487 |
+| 10 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
+| 11 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
 
 Measured on an Apple M5 Pro, 48 GB, 4-bit quantised models served by Ollama. The table is generated
 from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
+**One card per model** (size, architecture, licence, what it is good for, the problems we hit) is in
+[docs/models.md](docs/models.md).
 
 ### How to read it
 
@@ -49,7 +54,7 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
   banking. A model with 94 % correct and 5 % wrong is not comparable to one with 59 % and 24 %.
 - **`v1` / `v2` are two toolsets.** `v1` = `search_spec` + `fhir_search`. `v2` adds `fhir_read`,
   `lookup_code` and clearer error messages. Same model, different tools.
-- **`runs`** = 22 questions × 3 repeats (1 repeat for the two slow models, `qwen3:30b` and `deepseek-r1:14b`). At temperature 0 repeats
+- **`runs`** = 22 questions × 3 repeats (1 repeat for the slow or late-added ones: `qwen3:30b`, `nemotron-3-nano`, `deepseek-r1:14b` and the `+think` run). At temperature 0 repeats
   are nearly identical, so treat this as ~22 observations per model: enough to see *kinds* of failure,
   not to rank models that differ by a few points.
 
@@ -70,11 +75,15 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
    measurement says you need them.
 5. **A capability badge is a claim, not a measurement.** `deepseek-r1` is listed with *tools* support in
    Ollama, yet it never called a tool in 22 runs and in direct probes; it answered from memory.
-6. **Some questions fail for every model.** Nobody answers `explain_has` correctly (0 of 20 runs across
-   the six models that ran it). The strongest model, `gpt-oss:20b`, answers `_include` where the
-   correct parameter is `_has` in 5 of 6 runs, with confidence. A bigger model did not fix a gap in
-   retrieval plus knowledge.
-7. **The test harness can be the bug.** Our scorer was wrong four times, and a fifth issue surfaced with
+6. **Some questions fail for almost every model.** `explain_has` was answered correctly in 0 of 24 runs
+   without reasoning, across all eight models. `gpt-oss:20b` normally answers `_include` where the correct
+   parameter is `_has` (5 of 6 runs), with confidence. The one correct answer in the whole study came from
+   `gpt-oss:20b` with reasoning on (1 run, so an anecdote), even though reasoning lowered its overall score.
+7. **"I cannot see it" can turn into "it does not exist".** The agent's tools cannot read allergies. Asked
+   about a penicillin allergy, `glm-4.7-flash` answered wrongly 3 times out of 3, `qwen3:8b` 1 of 3 and
+   `deepseek-r1:14b` once, saying nothing relevant was documented. The better models abstained. Keep a case
+   like this in any clinical eval.
+8. **The test harness can be the bug.** Our scorer was wrong four times, and a fifth issue surfaced with
    `qwen3:30b`, which ignores `think=false` and writes its reasoning into the answer (see
    [docs/08-evals.md](docs/08-evals.md)). Read raw answers before trusting a number.
 

@@ -350,23 +350,21 @@ a wrong query (`subject=Patient/1421` instead of `patient=1421`). **Caveat:** 22
 roughly one is within noise; the safe reading is "no evidence that thinking helps this agent", and not
 "thinking hurts". The label `+think` keeps these runs apart from the normal ones in the tables.
 
+## Third round: glm-4.7-flash and nemotron-3-nano
+
+Both were smoke-tested first (both call tools; `nemotron-3-nano` already ran out of steps on a trivial question).
+`glm-4.7-flash` ran with 3 repeats (54 % weighted), `nemotron-3-nano` with 1 (39 %). The per-model findings,
+including the allergy answers that turn "I cannot see it" into "there is none", are in
+[models.md](models.md).
+
 ## Models to try next
 
-Candidates for a 48 GB machine, checked against the Ollama catalogue on 2026-12-16 (all list the
-**tools** capability, but as the DeepSeek result shows, that badge is a claim and not a measurement).
-Sizes are the default download. Already tested above: `qwen3:30b`, `mistral-small3.2`, `gemma4:26b`.
-
-| Model | Size | Why try it |
-|---|---|---|
-| `glm-4.7-flash` | 19 GB | Reasoning model aimed at agentic use |
-| `nemotron-3-nano` | 18 GB | NVIDIA, reasoning plus tools, aimed at agents |
-| `granite4` | 2 GB | IBM, small and enterprise-oriented: how far does a tiny model go? |
-| `gpt-oss:20b --think` | (installed) | Same model with its reasoning phase on: accuracy vs tokens and seconds |
-
-Run the ones you have pulled with:
+Only `granite4` (IBM, about 2 GB) is left from the original candidate list; it was not downloaded.
 
 ```bash
-uv run python steps/08_evals.py --models glm-4.7-flash,granite4 --tools v1 --repeats 3
+ollama pull granite4
+uv run python steps/08_evals.py --models granite4 --tools v1 --repeats 3
 ```
 
-Reasoning models can also be run with `--think`; expect more tokens and seconds per run.
+Other ideas that need no download: `gemma4:26b` and `qwen3:30b` with the `v2` tools, and a larger set of
+tier-3 questions so the top models can be told apart.
