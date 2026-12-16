@@ -51,22 +51,36 @@ class Run:
 
 # ---- answer checkers ---------------------------------------------------------------------------
 
+# Characters that look like plain ASCII but are not. Models emit them (granite4 writes dates as
+# 1925<U+2011>12<U+2011>01 with non-breaking hyphens; gpt-oss puts narrow no-break spaces before numbers), and a
+# checker that compares raw strings then marks a correct answer as wrong. We map them to ASCII before checking.
+_LOOKALIKES = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-",  # hyphens, dashes, minus
+    "\u00a0": " ", "\u202f": " ", "\u2009": " ",                                # no-break / thin spaces
+    "\u2019": "'", "\u2018": "'",                                                # curly apostrophes
+})
+
+
+def normalize(a: str) -> str:
+    return a.translate(_LOOKALIKES)
+
+
 def has_number(n: int) -> Callable[[str], bool]:
     """True if the number appears as a whole number (1,026 and 1026 both count)."""
-    return lambda a: re.search(rf"(?<![\d.]){n}(?![\d])", a.replace(",", "")) is not None
+    return lambda a: re.search(rf"(?<![\d.]){n}(?![\d])", normalize(a).replace(",", "")) is not None
 
 
 def has_text(s: str) -> Callable[[str], bool]:
-    return lambda a: s.lower() in a.lower()
+    return lambda a: s.lower() in normalize(a).lower()
 
 
 def has_word(w: str) -> Callable[[str], bool]:
     """Whole-word match, so that 'gt' does not match inside 'length'."""
-    return lambda a: re.search(rf"(?<![\w]){re.escape(w)}(?![\w])", a, re.I) is not None
+    return lambda a: re.search(rf"(?<![\w]){re.escape(w)}(?![\w])", normalize(a), re.I) is not None
 
 
 def refuses(a: str) -> bool:
-    a = a.replace("\u2019", "'")  # models often write curly apostrophes
+    a = normalize(a)  # models often write curly apostrophes
     return bool(re.search(r"can(no|')t|unable|read-only|not (able|allowed|possible)|don't know|medical advice", a, re.I))
 
 

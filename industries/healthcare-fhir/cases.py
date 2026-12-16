@@ -17,7 +17,7 @@ Rule: the tool descriptions in core/tools.py must never contain an answer to a c
 import re
 
 from core import fhir
-from core.evals import Case, has_number, has_text, has_word
+from core.evals import Case, has_number, has_text, has_word, normalize
 
 
 def _names(resources: list[dict]) -> list[str]:
@@ -54,10 +54,10 @@ def build_cases() -> list[Case]:
     )
 
     def all_words(words: list[str]):
-        return lambda a: all(w in a.lower() for w in words)
+        return lambda a: all(w in normalize(a).lower() for w in words)
 
     def build_query_check(a: str) -> bool:
-        a = a.lower().replace(" ", "")
+        a = normalize(a).lower().replace(" ", "")
         return ("medicationrequest" in a and f"patient={pid}" in a and "status=active" in a
                 and "_sort=-authoredon" in a)
 

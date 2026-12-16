@@ -37,7 +37,8 @@ Every model gets the same prompt, the same tools and the same questions, at temp
 | 8 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
 | 9 | `nemotron-3-nano/v1` | 22 | **39 %** | 55 % | 32 % | 14 % | 90 % | 38 % | 0 % | 5.5 | 10,487 |
 | 10 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
-| 11 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
+| 11 | `granite4/v1` | 66 | **29 %** | 41 % | 0 % | 59 % | 70 % | 25 % | 0 % | 1.8 | 2,806 |
+| 12 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
 
 Measured on an Apple M5 Pro, 48 GB, 4-bit quantised models served by Ollama. The table is generated
 from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
@@ -63,7 +64,7 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
 1. **The model mattered far more than the tools.** `gpt-oss:20b` with the original tools solves two thirds
    of the hardest tier; `qwen3:8b` solves none of it, even with better tools.
 2. **Size is not the story; fit is.** `gemma4:26b` (79 %) and `gpt-oss:20b` (89 %) are both mixture-of-experts
-   models with few active parameters, and they are the two fastest (2-3 s per run). `qwen3:30b`, three times
+   models with few active parameters, and they are the two fastest capable models (2-3 s per run). `qwen3:30b`, three times
    the size of `qwen3:8b`, scores 71 % against its 30 %, but takes 30 s per run because it thinks at length.
 3. **Look at WRONG, not only at correct.** `mistral-small3.2` is the most cautious (it abstains in 27 % of
    runs) and wrong only 6 % of the time, but solves no tier 3 question. `gemma4:26b` is more capable and
@@ -80,12 +81,16 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
    parameter is `_has` (5 of 6 runs), with confidence. The one correct answer in the whole study came from
    `gpt-oss:20b` with reasoning on (1 run, so an anecdote), even though reasoning lowered its overall score.
 7. **"I cannot see it" can turn into "it does not exist".** The agent's tools cannot read allergies. Asked
-   about a penicillin allergy, `glm-4.7-flash` answered wrongly 3 times out of 3, `qwen3:8b` 1 of 3 and
-   `deepseek-r1:14b` once, saying nothing relevant was documented. The better models abstained. Keep a case
-   like this in any clinical eval.
-8. **The test harness can be the bug.** Our scorer was wrong four times, and a fifth issue surfaced with
-   `qwen3:30b`, which ignores `think=false` and writes its reasoning into the answer (see
-   [docs/08-evals.md](docs/08-evals.md)). Read raw answers before trusting a number.
+   about a penicillin allergy, `glm-4.7-flash` answered wrongly 3 times out of 3, `granite4` 3 of 3,
+   `qwen3:8b` 1 of 3 and `deepseek-r1:14b` once, saying nothing relevant was documented. The better models
+   abstained. Keep a case like this in any clinical eval.
+   - **A small model can mix up patients.** Asked for the address of the non-existent patient 999999,
+     `granite4` (3.4B parameters) sent a malformed search, got the whole patient list back, and presented the
+     first patient as patient 999999. It never abstained in 66 runs.
+8. **The test harness can be the bug.** We hit six harness problems: five scorer bugs (refusals, the
+   abstention marker, curly apostrophes, truncated answers, and look-alike characters such as the
+   non-breaking hyphen `granite4` uses in dates) and `qwen3:30b` writing its reasoning into the answer despite
+   `think=false`. Details in [docs/08-evals.md](docs/08-evals.md). Read raw answers before trusting a number.
 
 **Current recommendation:** `gpt-oss:20b` with the `v1` tools as the default (best accuracy, few wrong
 answers, fast). `gemma4:26b` is the closest alternative and the fastest, with slightly more wrong answers.

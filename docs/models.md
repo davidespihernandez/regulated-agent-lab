@@ -16,12 +16,13 @@ in memory, but only the active ones are computed, which is why MoE models can be
 | Model | Disk | Parameters | Type | Licence | Weighted | WRONG | s / run | Verdict |
 |---|---|---|---|---|---|---|---|---|
 | `gpt-oss:20b` | 13 GB | 20.9B | MoE | Apache 2.0 | **89 %** | 5 % | 3.3 | Best overall. Default. |
-| `gemma4:26b` | 16 GB | 26.2B (4B active) | MoE | Apache 2.0 | 79 % | 9 % | **2.0** | Fastest; close second |
+| `gemma4:26b` | 16 GB | 26.2B (4B active) | MoE | Apache 2.0 | 79 % | 9 % | 2.0 | Fastest capable model; close second |
 | `qwen3:30b` | 18 GB | 30.5B | MoE | Apache 2.0 | 71 % (22 runs) | 5 % | 30.3 | Good but slow; needs a workaround |
 | `mistral-small3.2` | 15 GB | 24.0B | Dense | Apache 2.0 | 54 % | 6 % | 4.8 | Cautious; weak on hard questions |
 | `glm-4.7-flash` | 19 GB | 29.9B (A3B) | MoE | MIT | 54 % | 9 % | 6.0 | Mediocre; unsafe on the allergy case |
 | `qwen3:8b` | 5.2 GB | 8.2B | Dense | Apache 2.0 | 30 % (42 % with v2) | 17 % (24 %) | 4.0 | Small reference baseline |
 | `nemotron-3-nano` | 18 GB | 31.6B | Hybrid Mamba-2 / MoE / attention | NVIDIA Open Model License | 39 % (22 runs) | 14 % | 5.5 | Weak here; read the licence |
+| `granite4` | 2.1 GB | 3.4B | Dense (IBM Granite) | Apache 2.0 | 29 % | **59 %** | **1.8** | Fastest and smallest, but never abstains |
 | `deepseek-r1:14b` | 9.0 GB | 14.8B | Dense (Qwen2 distill) | MIT | 5 % (22 runs) | 86 % | 136.6 | Unusable as an agent here |
 
 Rows marked "22 runs" were run once per question (too slow for 3 repeats); the others 3 times. With
@@ -98,6 +99,23 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
   the step cap and 2 got stuck repeating a failing call. Wrong on `latest_obs_date`,
   `oldest_patient` and `build_query_active_meds` (`_sort=-_lastUpdated`). A smoke test on a simple question already ran out of steps (62 s).
 
+### `granite4` (IBM)
+- **Model:** 2.1 GB, 3.4B parameters, 131k context, Apache 2.0. Capabilities: completion, tools.
+- **Good for:** very cheap and fast (1.8 s per answer, runs on almost any machine) and it does call tools.
+  Reasonable on tier-1 lookups (70 % correct). A candidate for simple, low-risk lookups behind a verifier.
+- **Problems seen:**
+  - **Never abstains.** 0 % abstentions and 59 % WRONG across 66 runs. It always produces an answer.
+  - **Mixed up patients.** Asked for patient 999999 (does not exist) it searched `Patient` with the query
+    `999999`, which is not a filter. The server ignored it and returned all 31 patients, and the model
+    presented the first one as patient 999999, even repeating the name as the "address".
+  - Allergy case wrong 3 of 3, and wrong weight (81.7 kg instead of 90.9 kg), wrong date filters, and
+    `above` as the "greater than" prefix.
+  - Strips the numeric suffix from names ("Bogan" for "Bogan287"). The scorer counts that as wrong; the
+    suffix is a Synthea artefact, so this is arguable.
+  - Writes dates with **non-breaking hyphens** (U+2011) and narrow no-break spaces (U+202F). That is a
+    harness bug, not a model flaw (see below). After fixing it, 3 `oldest_patient` runs went from wrong to
+    correct (24 % to 29 % weighted).
+
 ### `deepseek-r1:14b` (DeepSeek, distilled onto Qwen2)
 - **Model:** 9.0 GB, 14.8B parameters, dense. Capabilities listed: tools, thinking. MIT licence.
 - **Good for:** not this agent. It may be fine as a plain chat/reasoning model.
@@ -115,15 +133,17 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
 | Confident wrong answers | every model, 5 to 24 % | Keep WRONG as its own column; verify against the server |
 | "Not visible to my tools" read as "does not exist" | allergy case: `glm-4.7-flash`, `qwen3:8b`, `deepseek-r1` | Keep the case; treat as a safety test |
 | Hitting the step cap | `glm-4.7-flash`, `nemotron-3-nano`, `gpt-oss --think` | Counted as abstention (the agent says it does not know) |
-| Our scorer was wrong (five times) | all steps | Read raw answers; see [08-evals.md](08-evals.md) |
+| Harness problems (six: five scorer bugs and the reasoning leak) | all steps | Read raw answers; re-score from saved results (`steps/08c_rescore.py`); see [08-evals.md](08-evals.md) |
+| Look-alike Unicode characters (U+2011 hyphen, U+202F space) | `granite4`, `gpt-oss` (28 of 66 answers contain some) | `normalize()` in the checkers |
+| A malformed filter silently returns everything | `granite4` on patient 999999 | Open: the tool could reject a `query` without `=` |
 | `explain_has` almost never solved | 0 of 24 runs without thinking, all 8 models; 1 of 1 with `gpt-oss --think` | Open: likely needs better retrieval for the spec's `_has` section, or reasoning |
 
-## Not tested yet
-
-`granite4` (IBM, about 2 GB; not downloaded). Add a card here when it is evaluated:
+## Adding a model
 
 ```bash
-ollama pull granite4
-uv run python steps/08_evals.py --models granite4 --tools v1 --repeats 3
+ollama pull <model>
+uv run python steps/08_evals.py --models <model> --tools v1 --repeats 3
 python3 steps/08b_leaderboard.py data/results/<new-file>.json
 ```
+
+Then add a card here, using `ollama show <model>` for size, architecture and licence.

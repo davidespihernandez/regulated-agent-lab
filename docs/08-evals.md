@@ -357,14 +357,29 @@ Both were smoke-tested first (both call tools; `nemotron-3-nano` already ran out
 including the allergy answers that turn "I cannot see it" into "there is none", are in
 [models.md](models.md).
 
+## Fourth round: granite4, and a sixth harness issue
+
+`granite4` (2.1 GB, 3.4B parameters) calls tools correctly but scored 24 % at first, with 64 % WRONG. Some of
+those "wrong" answers looked right, e.g. `oldest_patient` said `1925‑12‑01`, which is the true date.
+
+The cause was in the characters, not the model. The dates use **U+2011 NON-BREAKING HYPHEN**, and numbers
+are preceded by **U+202F NARROW NO-BREAK SPACE**. They render like `-` and ` `, but a checker looking for the
+string `1925-12-01` does not match. 28 of 66 `gpt-oss` answers contain such characters too (they did not
+change a verdict, but could have).
+
+Fix: `normalize()` in `core/evals.py` maps hyphens, dashes, minus, no-break/thin spaces and curly quotes to
+ASCII before every check. Because re-running every model would take hours, `steps/08c_rescore.py` re-checks the
+saved answers. It is deliberately one-directional (only "wrong" runs can become "correct"), never overwrites
+the original files, and prints every change. Result: 3 runs changed, all `granite4/oldest_patient`
+(24 % to 29 % weighted). No other model changed.
+
+What the rest of the `granite4` failures are (checked, they are real): wrong weight, wrong date filters, a
+patient identity mix-up on a non-existent id, and an allergy answer that says "no documented allergies". See
+[models.md](models.md). A tool-design gap shows up too: our `fhir_search` accepts a `query` without `=`
+and returns every patient, which a weak model took for a match.
+
 ## Models to try next
 
-Only `granite4` (IBM, about 2 GB) is left from the original candidate list; it was not downloaded.
-
-```bash
-ollama pull granite4
-uv run python steps/08_evals.py --models granite4 --tools v1 --repeats 3
-```
-
-Other ideas that need no download: `gemma4:26b` and `qwen3:30b` with the `v2` tools, and a larger set of
-tier-3 questions so the top models can be told apart.
+No candidates are left from the original list. Ideas that need no download: `gemma4:26b` and `qwen3:30b`
+with the `v2` tools; making `fhir_search` reject malformed queries and re-running the weak models; and a
+larger set of tier-3 questions so the top models can be told apart.
