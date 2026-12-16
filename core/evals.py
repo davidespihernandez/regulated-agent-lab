@@ -117,11 +117,11 @@ def score(case: Case, result: agent.Result) -> str:
     return "correct" if case.check and case.check(result.answer) else "wrong"
 
 
-def run_case(case: Case, model: str, think=False, toolset: str = "v1") -> Run:
+def run_case(case: Case, model: str, think=False, toolset: str = "v1", toolbox=None) -> Run:
     t0 = time.time()
-    label = f"{model}/{toolset}" + ("+think" if think else "")  # keep think runs apart in the tables
+    label = f"{model}/{toolset}" + ("+think" if think else "") + ("+mcp" if toolbox else "")  # keep variants apart in the tables
     try:
-        res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset)
+        res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset, toolbox=toolbox)
     except Exception as e:  # noqa: BLE001 - a crashing model must not stop the whole comparison
         return Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
     used = [s.tool for s in res.steps]
@@ -133,15 +133,25 @@ def run_case(case: Case, model: str, think=False, toolset: str = "v1") -> Run:
 
 
 def run_all(cases: list[Case], models: list[str], repeats: int, think: dict[str, bool] | None = None,
-            toolsets: list[str] | None = None) -> list[Run]:
+            toolsets: list[str] | None = None, mcp: bool = False) -> list[Run]:
+    """With mcp=True the tools are served by an MCP server (one process per toolset, reused for the whole run)."""
+    from contextlib import nullcontext
+
     runs: list[Run] = []
-    for model, toolset in [(m, t) for m in models for t in (toolsets or ["v1"])]:
-        print(f"\n### {model} / tools {toolset}")
-        for case in cases:
-            for i in range(repeats):
-                r = run_case(case, model, think=(think or {}).get(model, False), toolset=toolset)
-                runs.append(r)
-                print(f"  {case.id:<22} run {i + 1}/{repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}")
+    for toolset in (toolsets or ["v1"]):
+        if mcp:
+            from core.mcp_toolbox import McpToolbox
+            box_cm = McpToolbox(toolset)
+        else:
+            box_cm = nullcontext(None)
+        with box_cm as box:
+            for model in models:
+                print(f"\n### {model} / tools {toolset}{' via MCP' if box else ''}")
+                for case in cases:
+                    for i in range(repeats):
+                        r = run_case(case, model, think=(think or {}).get(model, False), toolset=toolset, toolbox=box)
+                        runs.append(r)
+                        print(f"  {case.id:<22} run {i + 1}/{repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}")
     return runs
 
 

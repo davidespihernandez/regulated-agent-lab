@@ -38,6 +38,7 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--tools", default="v1", help="tool sets to compare, e.g. v1,v2 (v2 = fhir_read + lookup_code + clearer errors)")
     ap.add_argument("--think", action="store_true", help="enable the model's reasoning phase")
+    ap.add_argument("--mcp", action="store_true", help="get the tools from an MCP server (core/mcp_server.py) instead of in-process")
     args = ap.parse_args()
 
     have = installed_models()
@@ -59,7 +60,7 @@ def main() -> None:
         sys.exit("some reference solutions fail: fix the cases before blaming any model")
     print(f"\n== Agent: {len(cases)} cases x {args.repeats} repeats x {len(models)} model(s) x {len(args.tools.split(','))} toolset(s) ==")
     runs = evals.run_all(cases, models, args.repeats, think={m: args.think for m in models},
-                         toolsets=[t.strip() for t in args.tools.split(",")])
+                         toolsets=[t.strip() for t in args.tools.split(",")], mcp=args.mcp)
 
     print("\n" + evals.summarize(runs))
     out = ROOT / "data" / "results"

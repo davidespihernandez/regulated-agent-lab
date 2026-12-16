@@ -7,6 +7,7 @@ requires-python = ">=3.11"
 # step 5 adds chromadb (vector store).
 dependencies = [
     "chromadb>=1.5.9",
+    "mcp>=2.3.0",
 ]
 
 [tool.setuptools]

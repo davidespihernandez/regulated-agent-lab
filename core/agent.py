@@ -92,13 +92,18 @@ def _strip_reasoning(text: str) -> str:
 
 
 def run(
-    question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False, toolset: str = "v1"
+    question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False, toolset: str = "v1",
+    toolbox=None,
 ) -> Result:
+    """`toolbox` (optional): an McpToolbox. If given, the tools come from an MCP server instead of the local
+    registry; the loop below is identical either way."""
     messages = [
         {"role": "system", "content": PROMPTS[toolset]},
         {"role": "user", "content": question},
     ]
     registry, schemas = tools.TOOLSETS[toolset]
+    if toolbox is not None:
+        schemas = toolbox.schemas  # discovered from the server with tools/list, not read from a Python list
     result = Result(status="max_steps", answer="")
     failed_calls: set[tuple] = set()
 
@@ -125,7 +130,10 @@ def run(
             name = call["function"]["name"]
             args = call["function"]["arguments"]
             signature = (name, json.dumps(args, sort_keys=True))
-            output = tools.run_tool(name, args, registry)  # never raises: errors come back as text
+            if toolbox is not None:
+                output = toolbox.call(name, args)  # same call, but it travels over MCP to the server process
+            else:
+                output = tools.run_tool(name, args, registry)  # never raises: errors come back as text
             step = Step(len(result.steps) + 1, name, args, output, _is_error(output))
             result.steps.append(step)
             if verbose:

@@ -39,9 +39,12 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
   - Sometimes abstains honestly when the tool output lacks a field (the patient id in our compact
     summaries). That is a tool-design gap, not a model flaw.
   - Writes typographic apostrophes (`can’t`), which broke our refusal checker until we normalised them.
+  - Over MCP (same tools, served by `core/mcp_server.py`) it scored 92 % against 89 % locally: identical on 20 of
+    22 questions, so read it as no difference.
   - Extra tools (`v2`) slightly lowered its score (89 % to 80 %). Turning on reasoning (`--think`) cost
-    twice the time and lowered the score (79 %, 22 runs), with one exception: it was the only run in the
-    whole study that answered `explain_has` correctly (`_has`). One run is an anecdote, not a trend.
+    twice the time and lowered the score (79 %, 22 runs), with one exception: that run answered `explain_has`
+    correctly (`_has`). The same model also got it right in 2 of 3 runs when its tools were served over MCP
+    ([09-mcp.md](09-mcp.md)), so it can, sometimes. Three correct runs out of 31 is an anecdote, not a trend.
 
 ### `gemma4:26b` (Google)
 - **Model:** 16 GB, 26.2B parameters of which 4B active, MoE, 262k context. Capabilities: tools, vision,
@@ -136,7 +139,7 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
 | Harness problems (six: five scorer bugs and the reasoning leak) | all steps | Read raw answers; re-score from saved results (`steps/08c_rescore.py`); see [08-evals.md](08-evals.md) |
 | Look-alike Unicode characters (U+2011 hyphen, U+202F space) | `granite4`, `gpt-oss` (28 of 66 answers contain some) | `normalize()` in the checkers |
 | A malformed filter silently returns everything | `granite4` on patient 999999 | Open: the tool could reject a `query` without `=` |
-| `explain_has` almost never solved | 0 of 24 runs without thinking, all 8 models; 1 of 1 with `gpt-oss --think` | Open: likely needs better retrieval for the spec's `_has` section, or reasoning |
+| `explain_has` almost never solved | 3 of 31 runs correct, all `gpt-oss:20b` (1 with `--think`, 2 over MCP); 0 for the other 8 models | Open: likely needs better retrieval for the spec's `_has` section, or reasoning |
 
 ## Adding a model
 

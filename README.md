@@ -27,18 +27,19 @@ Every model gets the same prompt, the same tools and the same questions, at temp
 
 | # | model / tools | runs | **weighted** | correct | abstained | **WRONG** | tier 1 | tier 2 | tier 3 | s / run | tokens / run |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `gpt-oss:20b/v1` | 66 | **89 %** | 94 % | 2 % | 5 % | 100 % | 100 % | 67 % | 3.3 | 3,125 |
-| 2 | `gpt-oss:20b/v2` | 66 | **80 %** | 86 % | 6 % | 8 % | 100 % | 83 % | 58 % | 3.6 | 3,789 |
-| 3 | `gpt-oss:20b/v1+think` | 22 | **79 %** | 86 % | 9 % | 5 % | 100 % | 88 % | 50 % | 6.6 | 5,412 |
-| 4 | `gemma4:26b/v1` | 66 | **79 %** | 86 % | 5 % | 9 % | 100 % | 88 % | 50 % | 2.0 | 4,784 |
-| 5 | `qwen3:30b/v1` | 22 | **71 %** | 77 % | 18 % | 5 % | 90 % | 75 % | 50 % | 30.3 | 5,363 |
-| 6 | `mistral-small3.2/v1` | 66 | **54 %** | 67 % | 27 % | 6 % | 90 % | 71 % | 0 % | 4.8 | 1,782 |
-| 7 | `glm-4.7-flash/v1` | 66 | **54 %** | 67 % | 24 % | 9 % | 93 % | 62 % | 8 % | 6.0 | 9,527 |
-| 8 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
-| 9 | `nemotron-3-nano/v1` | 22 | **39 %** | 55 % | 32 % | 14 % | 90 % | 38 % | 0 % | 5.5 | 10,487 |
-| 10 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
-| 11 | `granite4/v1` | 66 | **29 %** | 41 % | 0 % | 59 % | 70 % | 25 % | 0 % | 1.8 | 2,806 |
-| 12 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
+| 1 | `gpt-oss:20b/v1+mcp` | 66 | **92 %** | 95 % | 3 % | 2 % | 100 % | 100 % | 75 % | 3.8 | 3,293 |
+| 2 | `gpt-oss:20b/v1` | 66 | **89 %** | 94 % | 2 % | 5 % | 100 % | 100 % | 67 % | 3.3 | 3,125 |
+| 3 | `gpt-oss:20b/v2` | 66 | **80 %** | 86 % | 6 % | 8 % | 100 % | 83 % | 58 % | 3.6 | 3,789 |
+| 4 | `gpt-oss:20b/v1+think` | 22 | **79 %** | 86 % | 9 % | 5 % | 100 % | 88 % | 50 % | 6.6 | 5,412 |
+| 5 | `gemma4:26b/v1` | 66 | **79 %** | 86 % | 5 % | 9 % | 100 % | 88 % | 50 % | 2.0 | 4,784 |
+| 6 | `qwen3:30b/v1` | 22 | **71 %** | 77 % | 18 % | 5 % | 90 % | 75 % | 50 % | 30.3 | 5,363 |
+| 7 | `mistral-small3.2/v1` | 66 | **54 %** | 67 % | 27 % | 6 % | 90 % | 71 % | 0 % | 4.8 | 1,782 |
+| 8 | `glm-4.7-flash/v1` | 66 | **54 %** | 67 % | 24 % | 9 % | 93 % | 62 % | 8 % | 6.0 | 9,527 |
+| 9 | `qwen3:8b/v2` | 66 | **42 %** | 59 % | 17 % | 24 % | 100 % | 38 % | 0 % | 3.0 | 4,269 |
+| 10 | `nemotron-3-nano/v1` | 22 | **39 %** | 55 % | 32 % | 14 % | 90 % | 38 % | 0 % | 5.5 | 10,487 |
+| 11 | `qwen3:8b/v1` | 66 | **30 %** | 44 % | 39 % | 17 % | 80 % | 21 % | 0 % | 4.0 | 6,373 |
+| 12 | `granite4/v1` | 66 | **29 %** | 41 % | 0 % | 59 % | 70 % | 25 % | 0 % | 1.8 | 2,806 |
+| 13 | `deepseek-r1:14b/v1` | 22 | **5 %** | 9 % | 5 % | 86 % | 20 % | 0 % | 0 % | 136.6 | 895 |
 
 Measured on an Apple M5 Pro, 48 GB, 4-bit quantised models served by Ollama. The table is generated
 from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
@@ -76,10 +77,10 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
    measurement says you need them.
 5. **A capability badge is a claim, not a measurement.** `deepseek-r1` is listed with *tools* support in
    Ollama, yet it never called a tool in 22 runs and in direct probes; it answered from memory.
-6. **Some questions fail for almost every model.** `explain_has` was answered correctly in 0 of 24 runs
-   without reasoning, across all eight models. `gpt-oss:20b` normally answers `_include` where the correct
-   parameter is `_has` (5 of 6 runs), with confidence. The one correct answer in the whole study came from
-   `gpt-oss:20b` with reasoning on (1 run, so an anecdote), even though reasoning lowered its overall score.
+6. **Some questions fail for almost every model.** `explain_has` was answered correctly in 3 of 31 runs, all by
+   `gpt-oss:20b`: once with reasoning on and twice with the tools served over MCP (which did not change
+   anything else of substance, see step 9, so treat it as noise around a hard question). The usual wrong
+   answer is `_include` or `_revinclude` where the correct parameter is `_has`, stated with confidence.
 7. **"I cannot see it" can turn into "it does not exist".** The agent's tools cannot read allergies. Asked
    about a penicillin allergy, `glm-4.7-flash` answered wrongly 3 times out of 3, `granite4` 3 of 3,
    `qwen3:8b` 1 of 3 and `deepseek-r1:14b` once, saying nothing relevant was documented. The better models
@@ -91,6 +92,11 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
    abstention marker, curly apostrophes, truncated answers, and look-alike characters such as the
    non-breaking hyphen `granite4` uses in dates) and `qwen3:30b` writing its reasoning into the answer despite
    `think=false`. Details in [docs/08-evals.md](docs/08-evals.md). Read raw answers before trusting a number.
+9. **MCP is plumbing, not magic.** Serving the same tools from an MCP server gave `gpt-oss:20b` 92 % against
+   89 % locally, identical on 20 of 22 questions, at about +0.2 s and +5 % tokens per answer. The two
+   questions that differ move in opposite directions, so we read it as no difference. Small changes in how a
+   tool is described to the model (key order, a `default`, the wording of an error) can still shift a
+   model's behaviour. See [docs/09-mcp.md](docs/09-mcp.md).
 
 **Current recommendation:** `gpt-oss:20b` with the `v1` tools as the default (best accuracy, few wrong
 answers, fast). `gemma4:26b` is the closest alternative and the fastest, with slightly more wrong answers.
@@ -116,7 +122,7 @@ on *this* laptop; they are not a general ranking of the models.
 ## Repository layout
 
 ```
-core/                      shared building blocks (LLM client, RAG, agent loop, eval harness)
+core/                      shared building blocks (LLM client, RAG, agent loop, MCP server and client, eval harness)
 steps/                     runnable scripts, one per learning step (08b builds the results table)
 docs/                      step-by-step notes explaining each concept
 industries/
@@ -162,6 +168,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 6 | Tools: the model asks, our code runs (read-only FHIR search + spec search) | [docs/06-tools.md](docs/06-tools.md), `steps/06_tools.py` |
 | 7 | The agent loop: decide, call a tool, observe, repeat, or abstain | [docs/07-agent-loop.md](docs/07-agent-loop.md), `core/agent.py`, `steps/07_agent.py` |
 | 8 | Evals and model comparison (correct / abstained / WRONG, retrieval measured separately) | [docs/08-evals.md](docs/08-evals.md), `core/evals.py`, `steps/08_evals.py` |
-| 9 | Optional: Astro packaging, Bedrock comparison, Postman | _coming_ |
+| 9 | MCP: the tools as a separate server, hand-written, same evals over MCP | [docs/09-mcp.md](docs/09-mcp.md), `core/mcp_server.py`, `core/mcp_toolbox.py`, `steps/09_mcp.py` |
+| 10 | Optional: Fern-generated MCP from an OpenAPI facade, Astro packaging, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.
