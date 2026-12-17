@@ -1,0 +1,12 @@
+# The Astro blueprint builds with the repo root as its Docker context (so the image can
+# COPY core/). Keep that context small: none of this belongs in an image.
+.git/
+.venv/
+.chroma/
+data/
+docs/
+steps/
+industries/
+**/__pycache__/
+*.pyc
+.env

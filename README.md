@@ -169,6 +169,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 7 | The agent loop: decide, call a tool, observe, repeat, or abstain | [docs/07-agent-loop.md](docs/07-agent-loop.md), `core/agent.py`, `steps/07_agent.py` |
 | 8 | Evals and model comparison (correct / abstained / WRONG, retrieval measured separately) | [docs/08-evals.md](docs/08-evals.md), `core/evals.py`, `steps/08_evals.py` |
 | 9 | MCP: the tools as a separate server, hand-written, same evals over MCP | [docs/09-mcp.md](docs/09-mcp.md), `core/mcp_server.py`, `core/mcp_toolbox.py`, `steps/09_mcp.py` |
-| 10 | Optional: Fern-generated MCP from an OpenAPI facade, Astro packaging, Bedrock comparison, Postman | _coming_ |
+| 10 | Astro, phase 1: local spikes (plain-Python adapter, postgres+pgvector sidecar, HAPI sidecar, shared `core/` in the build) | [docs/10-astro-phase1.md](docs/10-astro-phase1.md), `astro/david-espi-fhir-agent/` |
+| 11 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.

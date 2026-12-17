@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://astropods.com/schema/package.json
+spec: blueprint/v1
+name: david-espi-fhir-agent
+
+agent:
+  build:
+    # The repo root, so the image can COPY the shared core/ package.
+    context: ../..
+    dockerfile: astro/david-espi-fhir-agent/Dockerfile
+  interfaces:
+    messaging: true
+    frontend: false
+
+knowledge:
+  # Built-in provider: a postgres sidecar with a persistent volume. Spike question:
+  # does it ship with the pgvector extension enabled?
+  # NOTE the key name: locally the volume is called knowledge-<key>-data and is NOT
+  # namespaced by project, so two projects that both use `db` share (and corrupt) one
+  # database. Give every knowledge entry a name unique to this project.
+  fhir_vectors:
+    provider: postgres
+  # Custom container: HAPI FHIR as a sidecar, ephemeral (no volume). Spike question:
+  # can the agent reach it through KNOWLEDGE_FHIR_HOST / KNOWLEDGE_FHIR_PORT?
+  fhir:
+    container:
+      image: hapiproject/hapi:latest
+      port: 8080
+
+dev:
+  interfaces:
+    messaging:
+      adapters: [web]
