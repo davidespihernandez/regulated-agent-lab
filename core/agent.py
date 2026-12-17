@@ -46,7 +46,19 @@ SYSTEM_PROMPT_V2 = SYSTEM_PROMPT.replace("You have two tools:", "You have four t
     "- fhir_read: reads one resource by its id.\n"
     "- lookup_code: finds the codes this server uses for a clinical term.",
 )
-PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2}
+# v1-data has one tool, so the prompt must not promise a spec search that does not exist.
+SYSTEM_PROMPT_DATA = (
+    SYSTEM_PROMPT.replace("You have two tools:", "You have one tool:")
+    .replace(
+        "- search_spec: searches the FHIR specification. Use SHORT, focused queries (2-5 words), one topic per "
+        "query, and call it several times if needed.\n",
+        "",
+    )
+    .replace("Never rely on memory for FHIR syntax or for data. Check the spec, and run the query on the server.",
+             "Never rely on memory for data. Run the query on the server.")
+)
+assert "search_spec" not in SYSTEM_PROMPT_DATA and "one tool" in SYSTEM_PROMPT_DATA
+PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2, "v1-data": SYSTEM_PROMPT_DATA}
 
 DONT_KNOW = "I DON'T KNOW"
 

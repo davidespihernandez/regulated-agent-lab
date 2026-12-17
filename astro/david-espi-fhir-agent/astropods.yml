@@ -10,6 +10,23 @@ agent:
   interfaces:
     messaging: true
     frontend: false
+  inputs:
+    - name: OLLAMA_URL
+      datatype: string
+      default: http://host.docker.internal:11434
+      description: Ollama API. host.docker.internal is the Mac, seen from inside a container.
+    - name: LAB_MODEL
+      datatype: string
+      default: gpt-oss:20b
+      description: Ollama model that runs the agent loop.
+    - name: LAB_TOOLSET
+      datatype: string
+      default: v1-data
+      description: Tool set from core/tools.py (v1-data = fhir_search only; the spec RAG comes in phase 3).
+    - name: FHIR_URL
+      datatype: string
+      default: http://host.docker.internal:8080/fhir
+      description: FHIR server queried by the tools. Phase 2 uses the host's HAPI (it has the data); phase 4 switches to the sidecar.
 
 knowledge:
   # Built-in provider: a postgres sidecar with a persistent volume. Spike question:

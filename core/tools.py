@@ -18,7 +18,7 @@ import json
 import re
 from urllib.parse import parse_qs
 
-from core import fhir, rag
+from core import fhir
 
 ALLOWED_RESOURCES = ["Patient", "Observation", "Condition", "MedicationRequest", "Encounter", "Procedure"]
 MAX_COUNT = 20  # most resources one search may return
@@ -97,6 +97,10 @@ SUMMARIZERS = {"Patient": _summ_patient, "Observation": _summ_observation, "Cond
 
 def search_spec(query: str, k: int = 4) -> str:
     """Retrieve the chunks of the FHIR specification closest in meaning to `query` (RAG, step 5)."""
+    # Imported here, not at the top: the Astro image has no Chroma (the index moves to pgvector in phase 3),
+    # and the data-only toolset never calls this function.
+    from core import rag
+
     hits = rag.retrieve(query, k=max(1, min(int(k), 6)))
     return "\n\n".join(f"[{i}] {h['source']}\n{h['text'][:1000]}" for i, h in enumerate(hits, 1))
 
@@ -254,4 +258,8 @@ SCHEMAS_V2 = SCHEMAS + [
     }},
 ]
 
-TOOLSETS = {"v1": (REGISTRY, SCHEMAS), "v2": (REGISTRY_V2, SCHEMAS_V2)}
+# "v1-data": the v1 tools minus search_spec. For environments without the spec index (Astro phase 2).
+REGISTRY_DATA = {"fhir_search": fhir_search}
+SCHEMAS_DATA = [sc for sc in SCHEMAS if sc["function"]["name"] == "fhir_search"]
+
+TOOLSETS = {"v1": (REGISTRY, SCHEMAS), "v2": (REGISTRY_V2, SCHEMAS_V2), "v1-data": (REGISTRY_DATA, SCHEMAS_DATA)}

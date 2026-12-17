@@ -1,98 +1,67 @@
-"""Phase 1 spike: a do-nothing Astro agent that reports what it can see from inside the pod.
+"""The lab's FHIR agent, as an Astro blueprint.
 
-No LLM on purpose. The questions are infrastructure questions:
-  1. Does the adapter contract work with a plain Python object (no LangChain)?
-  2. Does the built-in postgres sidecar have the pgvector extension?
-  3. Can the agent reach a custom HAPI FHIR sidecar?
-  4. Can the image import the shared core/ package from outside the project folder?
-Ask it anything; it answers with a diagnostic report.
+The agent loop is NOT written here. It is core/agent.py, the same code the local scripts and the evals
+run; this file only adapts it to Astro's contract: receive a message, send text back.
+
+Configuration comes from env vars declared as `inputs` in astropods.yml:
+  OLLAMA_URL    where the model runs (the host's Ollama, seen from inside Docker)
+  LAB_MODEL     which model answers
+  LAB_TOOLSET   which tools the model gets ("v1-data" = fhir_search only; the spec RAG arrives in phase 3)
+  FHIR_URL      the FHIR server the tools query
+Send the message `diag` to get an infrastructure report instead of an answer.
 """
+import asyncio
+import logging
 import os
-import urllib.request
 
 from astropods_adapter_core import serve
 
+from agent import diagnostics
+from core import agent as lab_agent  # core/agent.py: the loop (the folder `agent/` here is this Astro package)
+from core import tools as lab_tools
 
-def _check_postgres() -> str:
-    import psycopg
+MODEL = os.environ.get("LAB_MODEL", "gpt-oss:20b")
+TOOLSET = os.environ.get("LAB_TOOLSET", "v1-data")
 
-    keys = ("POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
-    missing = [k for k in keys if not os.environ.get(k)]
-    if missing:
-        return f"missing env vars: {missing}"
-    with psycopg.connect(
-        host=os.environ["POSTGRES_HOST"],
-        port=int(os.environ["POSTGRES_PORT"]),
-        user=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
-        dbname=os.environ["POSTGRES_DB"],
-        connect_timeout=5,
-    ) as conn:
-        version = conn.execute("select version()").fetchone()[0].split(",")[0]
-        ext = conn.execute("select extname, extversion from pg_extension order by 1").fetchall()
-        avail = conn.execute("select count(*) from pg_available_extensions where name = 'vector'").fetchone()[0]
-        out = f"{version}; installed extensions={ext}; 'vector' available={bool(avail)}"
-        role = conn.execute(
-            "select rolname, rolsuper, rolcreatedb from pg_roles where rolname = current_user"
-        ).fetchone()
-        out += f"; role={role[0]} superuser={role[1]} createdb={role[2]}"
-        # The real question: can THIS user enable pgvector and run a similarity query?
-        try:
-            conn.execute("create extension if not exists vector")
-            conn.execute("drop table if exists spike_vec")
-            conn.execute("create table spike_vec (id int primary key, embedding vector(3))")
-            conn.execute("insert into spike_vec values (1, '[1,0,0]'), (2, '[0,1,0]'), (3, '[0.9,0.1,0]')")
-            nearest = conn.execute(
-                "select id from spike_vec order by embedding <=> '[1,0,0]' limit 2"
-            ).fetchall()
-            conn.execute("drop table spike_vec")
-            conn.commit()
-            out += f"; CREATE EXTENSION vector OK; nearest to [1,0,0] = {[r[0] for r in nearest]}"
-        except Exception as e:
-            conn.rollback()
-            out += f"; CREATE EXTENSION/vector query FAILED: {type(e).__name__}: {e}"
-        return out
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+log = logging.getLogger("fhir-agent")
 
 
-def _check_fhir() -> str:
-    host, port = os.environ.get("KNOWLEDGE_FHIR_HOST"), os.environ.get("KNOWLEDGE_FHIR_PORT")
-    if not host:
-        return "KNOWLEDGE_FHIR_HOST is not set"
-    url = f"http://{host}:{port}/fhir/metadata"
-    with urllib.request.urlopen(url, timeout=10) as r:
-        return f"GET {url} -> HTTP {r.status}"
-
-
-def _check_core() -> str:
-    from core import fhir  # noqa: F401  (lives in the repo root, outside this project folder)
-
-    return f"imported core.fhir from {fhir.__file__}"
-
-
-def _report() -> str:
-    lines = []
-    for name, fn in (("postgres", _check_postgres), ("fhir", _check_fhir), ("core import", _check_core)):
-        try:
-            lines.append(f"- {name}: {fn()}")
-        except Exception as e:  # a spike: report every failure instead of stopping
-            lines.append(f"- {name}: FAILED {type(e).__name__}: {e}")
-    interesting = sorted(k for k in os.environ if k.startswith(("POSTGRES_", "KNOWLEDGE_", "ASTRO_", "GRPC_")))
-    lines.append("- env keys visible: " + ", ".join(interesting))
-    return "Spike report\n" + "\n".join(lines)
-
-
-class SpikeAdapter:
+class FhirAgentAdapter:
     name = "david-espi-fhir-agent"
 
     async def stream(self, prompt, hooks, options):
+        text = prompt.strip()
+        if text.lower() == "diag":
+            hooks.on_chunk(diagnostics.report())
+            hooks.on_finish()
+            return
         try:
-            hooks.on_chunk(_report())
+            hooks.on_status_update({"status": "THINKING"})
+            # The loop is plain blocking code (urllib), so run it in a thread and keep the event loop free.
+            result = await asyncio.to_thread(lab_agent.run, text, MODEL, verbose=False, toolset=TOOLSET)
+            # Container logs are the audit trail for now: which tools the model called, with what.
+            log.info("conversation=%s status=%s model_calls=%d tokens=%d+%d",
+                     options.conversation_id, result.status, result.model_calls,
+                     result.prompt_tokens, result.generated_tokens)
+            for step in result.steps:
+                log.info("  tool=%s args=%s", step.tool, step.arguments)
+            hooks.on_chunk(result.answer)
             hooks.on_finish()
         except Exception as e:  # on_finish must not follow on_error
+            log.exception("agent failed")
             hooks.on_error(e)
 
     def get_config(self) -> dict:
-        return {"system_prompt": "(spike: no model)", "tools": []}
+        # The platform reads each tool as a dict (name, description, type); a bare string crashes serve().
+        return {
+            "system_prompt": lab_agent.PROMPTS[TOOLSET],
+            "models": [MODEL],
+            "tools": [
+                {"name": t["function"]["name"], "description": t["function"]["description"], "type": "function"}
+                for t in lab_tools.TOOLSETS[TOOLSET][1]
+            ],
+        }
 
 
-serve(SpikeAdapter())
+serve(FhirAgentAdapter())
