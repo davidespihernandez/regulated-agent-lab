@@ -23,7 +23,12 @@ def _post(path: str, payload: dict):
 
 
 def chat(
-    messages: list[dict], model: str = DEFAULT_MODEL, think: bool = False, tools: list[dict] | None = None, **options
+    messages: list[dict],
+    model: str = DEFAULT_MODEL,
+    think: bool = False,
+    tools: list[dict] | None = None,
+    format: str | dict | None = None,
+    **options,
 ) -> dict:
     """One request, one complete answer.
 
@@ -32,10 +37,13 @@ def chat(
     `think=False` turns off Qwen3's "reasoning" phase so we see only the answer.
     `tools` is the catalogue of functions the model may ask us to run (step 6). The model never runs
     them: it can answer with `message["tool_calls"]`, and our code executes them.
+    `format="json"` (or a JSON schema) makes Ollama constrain the output to valid JSON (step 14, the planner).
     """
     payload = {"model": model, "messages": messages, "stream": False, "think": think, "options": options}
     if tools:
         payload["tools"] = tools
+    if format:
+        payload["format"] = format
     with _post("/api/chat", payload) as resp:
         return json.load(resp)
 

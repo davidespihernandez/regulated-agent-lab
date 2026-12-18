@@ -262,4 +262,13 @@ SCHEMAS_V2 = SCHEMAS + [
 REGISTRY_DATA = {"fhir_search": fhir_search}
 SCHEMAS_DATA = [sc for sc in SCHEMAS if sc["function"]["name"] == "fhir_search"]
 
-TOOLSETS = {"v1": (REGISTRY, SCHEMAS), "v2": (REGISTRY_V2, SCHEMAS_V2), "v1-data": (REGISTRY_DATA, SCHEMAS_DATA)}
+# "v1-spec": only search_spec. The "spec" specialist of the Kafka lab (step 14) must not touch patient data.
+REGISTRY_SPEC = {"search_spec": search_spec}
+SCHEMAS_SPEC = [sc for sc in SCHEMAS if sc["function"]["name"] == "search_spec"]
+
+TOOLSETS = {
+    "v1": (REGISTRY, SCHEMAS),
+    "v2": (REGISTRY_V2, SCHEMAS_V2),
+    "v1-data": (REGISTRY_DATA, SCHEMAS_DATA),
+    "v1-spec": (REGISTRY_SPEC, SCHEMAS_SPEC),
+}

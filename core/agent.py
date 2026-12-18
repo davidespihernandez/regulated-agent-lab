@@ -58,7 +58,16 @@ SYSTEM_PROMPT_DATA = (
              "Never rely on memory for data. Run the query on the server.")
 )
 assert "search_spec" not in SYSTEM_PROMPT_DATA and "one tool" in SYSTEM_PROMPT_DATA
-PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2, "v1-data": SYSTEM_PROMPT_DATA}
+# v1-spec has one tool and no server: it answers only from the specification.
+SYSTEM_PROMPT_SPEC = (
+    SYSTEM_PROMPT.replace("You have two tools:", "You have one tool:")
+    .replace("- fhir_search: runs a read-only search on the FHIR server and returns real data.\n", "")
+    .replace("and answer questions about the data on a local, synthetic FHIR server.", "and answer questions about the FHIR specification.")
+    .replace("Never rely on memory for FHIR syntax or for data. Check the spec, and run the query on the server.",
+             "Never rely on memory for FHIR syntax. Check the spec.")
+)
+assert "fhir_search" not in SYSTEM_PROMPT_SPEC and "one tool" in SYSTEM_PROMPT_SPEC
+PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2, "v1-data": SYSTEM_PROMPT_DATA, "v1-spec": SYSTEM_PROMPT_SPEC}
 
 DONT_KNOW = "I DON'T KNOW"
 

@@ -1,0 +1,52 @@
+"""A specialist: waits for tasks on its own topic, runs the usual agent loop, publishes the result.
+
+It keeps no conversation. Everything it needs to answer is inside the task message. That is what makes it
+safe to run two copies of it, or to restart it.
+"""
+
+import asyncio
+import json
+import time
+
+from core import agent
+from core.bus import kafka
+from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope
+
+TOOLSET = {"spec": "v1-spec", "data": "v1-data"}  # what each specialist is allowed to use
+
+
+async def run_specialist(name: str, model: str) -> None:
+    topic = TOPIC_TASKS[name]
+    consumer = await kafka.start_consumer(topic, group_id=f"specialist-{name}", from_start=True)
+    producer = await kafka.start_producer()
+    done: set[str] = set()  # task ids already answered. In memory only: enough for the lab (see the docs)
+    print(f"[specialist-{name}] listening on {topic}, toolset={TOOLSET[name]}, model={model}", flush=True)
+    try:
+        async for msg in consumer:
+            task = Envelope.decode(msg.value)
+            if task.task_id in done:
+                print(f"[specialist-{name}] duplicate {task.task_id}, skipped", flush=True)
+            else:
+                started = time.time()
+                # agent.run blocks for seconds (it calls Ollama), so it runs in a thread: the event loop
+                # must keep sending heartbeats to Kafka meanwhile.
+                result = await asyncio.to_thread(
+                    agent.run, task.payload["question"], model=model, toolset=TOOLSET[name], verbose=False
+                )
+                reply = Envelope(
+                    task.session_id, task.correlation_id, task.task_id, "result", f"specialist-{name}",
+                    {
+                        "specialist": name,
+                        "status": result.status,
+                        "answer": result.answer,
+                        "tool_calls": [f"{s.tool}({json.dumps(s.arguments)})" for s in result.steps],
+                        "model_calls": result.model_calls,
+                        "seconds": round(time.time() - started, 1),
+                    },
+                )
+                await kafka.publish(producer, TOPIC_RESULTS, reply)
+                done.add(task.task_id)
+            await consumer.commit()  # "this message is finished": a crash before this line means a redelivery
+    finally:
+        await consumer.stop()
+        await producer.stop()
