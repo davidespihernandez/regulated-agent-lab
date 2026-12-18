@@ -73,3 +73,16 @@ def report() -> str:
     interesting = sorted(k for k in os.environ if k.startswith(("POSTGRES_", "KNOWLEDGE_", "ASTRO_", "GRPC_")))
     lines.append("- env keys visible: " + ", ".join(interesting))
     return "Spike report\n" + "\n".join(lines)
+
+
+def retrieve(query: str, k: int = 4) -> str:
+    """Top-k chunk ids and cosine distances for a query, from whatever store this container uses.
+
+    Lets a script compare the pgvector retriever with the local Chroma one (steps/11_rag_parity.py).
+    """
+    from core import rag
+
+    store = rag.vectorstore.get_store()
+    hits = rag.retrieve(query, k=k)
+    head = f"store={type(store).__name__} rows={store.count()}"
+    return head + "\n" + "\n".join(f"{h['id']}\t{h['distance']:.4f}" for h in hits)

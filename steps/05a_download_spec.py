@@ -8,20 +8,13 @@ Behind a corporate/credential proxy that breaks TLS (HTTPS_PROXY, SSL_CERT_FILE.
 """
 
 import subprocess
+import sys
 from pathlib import Path
 
-BASE = "https://hl7.org/fhir/R4/"
-DEST = Path(__file__).resolve().parent.parent / "data" / "fhir-spec"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core.rag import SPEC_BASE as BASE, SPEC_PAGES as PAGES  # noqa: E402  (shared with the Astro ingestion job)
 
-# Resource pages for what the agent will query, plus the pages that explain how searching works.
-PAGES = [
-    "patient.html", "observation.html", "condition.html", "medicationrequest.html",
-    "encounter.html", "procedure.html",
-    "search.html",  # search syntax: prefixes, modifiers, _sort, _count, paging
-    "http.html",  # the RESTful API: read, search, paging
-    "bundle.html",
-    "search-parameters.json",  # every search parameter, machine readable
-]
+DEST = Path(__file__).resolve().parent.parent / "data" / "fhir-spec"
 
 
 def main() -> None:

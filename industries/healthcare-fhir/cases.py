@@ -31,6 +31,8 @@ def _key_words(display: str) -> str:
 
 def build_cases() -> list[Case]:
     patients = fhir.entries(fhir.search("Patient", _count=100))
+    if not patients:  # an empty server is the usual cause (HAPI keeps data in memory): say so instead of an IndexError
+        raise SystemExit(f"No patients on the FHIR server at {fhir.FHIR_URL}. Load them: python3 steps/04_load_fhir.py")
     pid = patients[0]["id"]
     family = fhir.read("Patient", pid)["name"][0]["family"]
 

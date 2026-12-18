@@ -84,3 +84,6 @@ cd astro/david-espi-fhir-agent && ast project stop
 
 Phase 3 replaces Chroma with the pgvector sidecar, so the spec questions work inside Astro too and the
 comparison can use all 22 cases.
+
+> **Note added in phase 3:** the standalone `hapi-fhir` container only served port 8080 while the Astro project
+> was not running. Once the project's HAPI *sidecar* is up it takes that port; see `docs/12-astro-phase3.md`.

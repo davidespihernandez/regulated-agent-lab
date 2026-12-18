@@ -139,7 +139,7 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
 | Harness problems (six: five scorer bugs and the reasoning leak) | all steps | Read raw answers; re-score from saved results (`steps/08c_rescore.py`); see [08-evals.md](08-evals.md) |
 | Look-alike Unicode characters (U+2011 hyphen, U+202F space) | `granite4`, `gpt-oss` (28 of 66 answers contain some) | `normalize()` in the checkers |
 | A malformed filter silently returns everything | `granite4` on patient 999999 | Open: the tool could reject a `query` without `=` |
-| `explain_has` almost never solved | 3 of 31 runs correct, all `gpt-oss:20b` (1 with `--think`, 2 over MCP); 0 for the other 8 models | Open: likely needs better retrieval for the spec's `_has` section, or reasoning |
+| `explain_has` almost never solved | 3 of 31 runs correct in steps 8-9 (a later run, step 12, got 6 of 6; unexplained), all `gpt-oss:20b` (1 with `--think`, 2 over MCP); 0 for the other 8 models | Open: likely needs better retrieval for the spec's `_has` section, or reasoning |
 
 ## Adding a model
 

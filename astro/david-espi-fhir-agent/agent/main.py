@@ -6,9 +6,9 @@ run; this file only adapts it to Astro's contract: receive a message, send text 
 Configuration comes from env vars declared as `inputs` in astropods.yml:
   OLLAMA_URL    where the model runs (the host's Ollama, seen from inside Docker)
   LAB_MODEL     which model answers
-  LAB_TOOLSET   which tools the model gets ("v1-data" = fhir_search only; the spec RAG arrives in phase 3)
+  LAB_TOOLSET   which tools the model gets ("v1" = spec search on pgvector + fhir_search)
   FHIR_URL      the FHIR server the tools query
-Send the message `diag` to get an infrastructure report instead of an answer.
+Diagnostic messages: `diag` (infrastructure report) and `retrieve: <query>` (top chunks from the RAG store).
 """
 import asyncio
 import logging
@@ -34,6 +34,10 @@ class FhirAgentAdapter:
         text = prompt.strip()
         if text.lower() == "diag":
             hooks.on_chunk(diagnostics.report())
+            hooks.on_finish()
+            return
+        if text.lower().startswith("retrieve:"):  # diagnostic: what does the retriever return for this query?
+            hooks.on_chunk(await asyncio.to_thread(diagnostics.retrieve, text.split(":", 1)[1].strip()))
             hooks.on_finish()
             return
         try:

@@ -1,7 +1,9 @@
 """RAG building blocks: read FHIR docs, split them into chunks, embed them, store and retrieve.
 
-Pipeline:   HTML page -> sections -> chunks -> embeddings -> Chroma
-Query:      question -> embedding -> nearest chunks in Chroma
+Pipeline:   HTML page -> sections -> chunks -> embeddings -> a vector store (core/vectorstore.py)
+Query:      question -> embedding -> nearest chunks in the store
+
+The store is Chroma on the host and pgvector inside Astro; this module does not care which.
 """
 
 import json
@@ -9,9 +11,7 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-import chromadb
-from chromadb.config import Settings
-
+from core import vectorstore
 from core.llm import embed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +19,18 @@ CHROMA_DIR = ROOT / ".chroma"
 COLLECTION = "fhir_spec"
 MAX_CHARS = 1200  # chunk size: small enough to stay focused, big enough to keep context
 MIN_CHARS = 80  # drop tiny fragments (menus, captions)
+
+# Where the FHIR R4 pages come from (the specification is CC0). One list for the download script and for
+# the Astro ingestion job.
+SPEC_BASE = "https://hl7.org/fhir/R4/"
+SPEC_PAGES = [
+    "patient.html", "observation.html", "condition.html", "medicationrequest.html",
+    "encounter.html", "procedure.html",
+    "search.html",  # search syntax: prefixes, modifiers, _sort, _count, paging
+    "http.html",  # the RESTful API: read, search, paging
+    "bundle.html",
+    "search-parameters.json",  # every search parameter, machine readable
+]
 
 # nomic-embed-text was trained with a task prefix: documents and queries get different ones.
 DOC_PREFIX = "search_document: "
@@ -147,9 +159,13 @@ def page_chunks(html: str, source: str) -> list[dict]:
 
 
 def search_parameter_chunks(path: Path) -> list[dict]:
+    return search_parameter_chunks_from_json(path.read_text())
+
+
+def search_parameter_chunks_from_json(text: str) -> list[dict]:
     """FHIR publishes every search parameter as structured JSON: one precise chunk each."""
     chunks = []
-    for entry in json.loads(path.read_text())["entry"]:
+    for entry in json.loads(text)["entry"]:
         sp = entry["resource"]
         for base in sp.get("base", []):
             if base not in SEARCH_PARAM_RESOURCES:
@@ -171,6 +187,9 @@ def search_parameter_chunks(path: Path) -> list[dict]:
 
 
 def get_collection(reset: bool = False):
+    import chromadb  # lazy: the Astro image has no Chroma
+    from chromadb.config import Settings
+
     # Telemetry off: nothing leaves the machine, which is the point of this lab.
     client = chromadb.PersistentClient(path=str(CHROMA_DIR), settings=Settings(anonymized_telemetry=False))
     if reset:
@@ -200,11 +219,13 @@ def index(chunks: list[dict], batch: int = 32, progress=print) -> int:
     return len(chunks)
 
 
+def sync(chunks: list[dict], store=None, batch: int = 32, progress=print) -> dict:
+    """Incremental indexing into a PgVectorStore: embeds only new or changed chunks, deletes vanished ones."""
+    store = store or vectorstore.PgVectorStore()
+    return store.sync(chunks, lambda texts: embed([DOC_PREFIX + t for t in texts]), batch, progress)
+
+
 def retrieve(query: str, k: int = 4) -> list[dict]:
     """The k chunks whose meaning is closest to the query."""
     vector = embed([QUERY_PREFIX + query])[0]
-    result = get_collection().query(query_embeddings=[vector], n_results=k)
-    return [
-        {"text": doc, "distance": dist, **meta}
-        for doc, dist, meta in zip(result["documents"][0], result["distances"][0], result["metadatas"][0])
-    ]
+    return vectorstore.get_store().query(vector, k)

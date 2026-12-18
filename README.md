@@ -81,6 +81,9 @@ from the saved results with `python3 steps/08b_leaderboard.py <results.json>`.
    `gpt-oss:20b`: once with reasoning on and twice with the tools served over MCP (which did not change
    anything else of substance, see step 9, so treat it as noise around a hard question). The usual wrong
    answer is `_include` or `_revinclude` where the correct parameter is `_has`, stated with confidence.
+   *Update (step 12):* in a later run `gpt-oss:20b` answered it correctly 6 of 6 times (3 on Chroma, 3 on pgvector
+   inside Astro), with the raw answers checked and the retriever unchanged. We cannot explain the difference from
+   step 8, which is a reminder that 3 repeats of a hard question measure little.
 7. **"I cannot see it" can turn into "it does not exist".** The agent's tools cannot read allergies. Asked
    about a penicillin allergy, `glm-4.7-flash` answered wrongly 3 times out of 3, `granite4` 3 of 3,
    `qwen3:8b` 1 of 3 and `deepseek-r1:14b` once, saying nothing relevant was documented. The better models
@@ -171,6 +174,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 9 | MCP: the tools as a separate server, hand-written, same evals over MCP | [docs/09-mcp.md](docs/09-mcp.md), `core/mcp_server.py`, `core/mcp_toolbox.py`, `steps/09_mcp.py` |
 | 10 | Astro, phase 1: local spikes (plain-Python adapter, postgres+pgvector sidecar, HAPI sidecar, shared `core/` in the build) | [docs/10-astro-phase1.md](docs/10-astro-phase1.md), `astro/david-espi-fhir-agent/` |
 | 11 | Astro, phase 2: the real agent loop behind the Astro adapter, local vs Astro evals (same model, same checkers) | [docs/11-astro-phase2.md](docs/11-astro-phase2.md), `astro/david-espi-fhir-agent/agent/main.py`, `steps/10_astro_evals.py` |
-| 12 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 12 | Astro, phase 3: RAG on the pgvector sidecar, incremental ingestion job, Chroma-vs-pgvector parity, 22-case evals | [docs/12-astro-phase3.md](docs/12-astro-phase3.md), `core/vectorstore.py`, `astro/david-espi-fhir-agent/ingestion/`, `steps/11_rag_parity.py` |
+| 13 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.

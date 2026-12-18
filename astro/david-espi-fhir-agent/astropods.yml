@@ -21,12 +21,12 @@ agent:
       description: Ollama model that runs the agent loop.
     - name: LAB_TOOLSET
       datatype: string
-      default: v1-data
-      description: Tool set from core/tools.py (v1-data = fhir_search only; the spec RAG comes in phase 3).
+      default: v1
+      description: Tool set from core/tools.py. v1 = search_spec (RAG on pgvector) + fhir_search; v1-data = fhir_search only.
     - name: FHIR_URL
       datatype: string
       default: http://host.docker.internal:8080/fhir
-      description: FHIR server queried by the tools. Phase 2 uses the host's HAPI (it has the data); phase 4 switches to the sidecar.
+      description: FHIR server queried by the tools. The HAPI sidecar publishes port 8080 on the Mac, so this reaches it through the host; phase 4 will use KNOWLEDGE_FHIR_HOST directly.
 
 knowledge:
   # Built-in provider: a postgres sidecar with a persistent volume. Spike question:
@@ -42,6 +42,22 @@ knowledge:
     container:
       image: hapiproject/hapi:latest
       port: 8080
+
+# A job in its own container. `startup` = runs once each time `ast project start` runs. Re-run it any time
+# with `ast project trigger spec_sync`; on a deployed agent a cron schedule would keep the index fresh.
+ingestion:
+  spec_sync:
+    container:
+      build:
+        context: ../..
+        dockerfile: astro/david-espi-fhir-agent/ingestion/Dockerfile
+    trigger:
+      type: startup
+    inputs:
+      - name: OLLAMA_URL
+        datatype: string
+        default: http://host.docker.internal:11434
+        description: Ollama API used to embed the chunks.
 
 dev:
   interfaces:

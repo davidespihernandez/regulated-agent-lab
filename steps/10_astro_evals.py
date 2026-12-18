@@ -9,7 +9,8 @@ The only difference is the platform around the loop. If the scores match, portin
 they are in the container logs (`ast project logs`).
 
 Needs: Ollama + the host FHIR server (as in step 8) and, for `astro`, `ast project start` running in
-astro/david-espi-fhir-agent. Spec questions are skipped: they need the RAG, which moves to pgvector in phase 3.
+astro/david-espi-fhir-agent. With --toolset v1 the retriever differs by path: Chroma on the host for `local`,
+pgvector inside the container for `astro` (phase 3). With v1-data the spec questions are skipped.
 """
 import argparse
 import importlib.util
@@ -52,12 +53,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--via", default="local,astro", help="comma list: local, astro")
     ap.add_argument("--model", default="gpt-oss:20b")
-    ap.add_argument("--toolset", default="v1-data")
+    ap.add_argument("--toolset", default="v1-data", help="v1-data = fhir_search only; v1 = + search_spec (RAG)")
     ap.add_argument("--repeats", type=int, default=3)
     args = ap.parse_args()
 
-    cases = [c for c in cases_mod.build_cases() if c.kind != "spec"]
-    print(f"== {len(cases)} cases (spec questions skipped: they need the RAG, phase 3) ==")
+    # The spec questions need search_spec. Only the data-only toolset lacks it, so only then are they skipped.
+    with_spec = args.toolset != "v1-data"
+    cases = [c for c in cases_mod.build_cases() if with_spec or c.kind != "spec"]
+    print(f"== {len(cases)} cases" + ("" if with_spec else " (spec questions skipped: this toolset has no search_spec)") + " ==")
     print("== Are the cases solvable? ==")
     if not evals.verify_cases(cases):
         sys.exit("some reference solutions fail: fix the cases before blaming any platform")
