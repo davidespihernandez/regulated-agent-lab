@@ -6,7 +6,10 @@
 data/
 docs/
 steps/
-industries/
+industries/*
+!industries/healthcare-fhir
+industries/healthcare-fhir/*
+!industries/healthcare-fhir/sample
 **/__pycache__/
 *.pyc
 .env

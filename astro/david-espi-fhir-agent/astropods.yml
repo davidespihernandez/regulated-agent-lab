@@ -25,8 +25,8 @@ agent:
       description: Tool set from core/tools.py. v1 = search_spec (RAG on pgvector) + fhir_search; v1-data = fhir_search only.
     - name: FHIR_URL
       datatype: string
-      default: http://host.docker.internal:8080/fhir
-      description: FHIR server queried by the tools. The HAPI sidecar publishes port 8080 on the Mac, so this reaches it through the host; phase 4 will use KNOWLEDGE_FHIR_HOST directly.
+      default: ""
+      description: Override the FHIR server URL. Leave empty to use the `fhir` sidecar (KNOWLEDGE_FHIR_HOST/PORT, injected by Astro).
 
 knowledge:
   # Built-in provider: a postgres sidecar with a persistent volume. Spike question:
@@ -36,8 +36,8 @@ knowledge:
   # database. Give every knowledge entry a name unique to this project.
   fhir_vectors:
     provider: postgres
-  # Custom container: HAPI FHIR as a sidecar, ephemeral (no volume). Spike question:
-  # can the agent reach it through KNOWLEDGE_FHIR_HOST / KNOWLEDGE_FHIR_PORT?
+  # Custom container: HAPI FHIR as a sidecar, ephemeral (no volume): it starts empty, and the
+  # `fhir_load` job below fills it. The agent reaches it through KNOWLEDGE_FHIR_HOST / _PORT.
   fhir:
     container:
       image: hapiproject/hapi:latest
@@ -58,6 +58,14 @@ ingestion:
         datatype: string
         default: http://host.docker.internal:11434
         description: Ollama API used to embed the chunks.
+  # Loads the committed synthetic sample into the HAPI sidecar (waits for it to boot, skips if it already has data).
+  fhir_load:
+    container:
+      build:
+        context: ../..
+        dockerfile: astro/david-espi-fhir-agent/ingestion/Dockerfile.fhir
+    trigger:
+      type: startup
 
 dev:
   interfaces:

@@ -10,7 +10,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-FHIR_URL = os.environ.get("FHIR_URL", "http://localhost:8080/fhir")
+
+
+def _default_url() -> str:
+    """Where is the FHIR server? Explicit FHIR_URL wins; inside an Astro project the `fhir` knowledge sidecar
+    injects KNOWLEDGE_FHIR_HOST/PORT; otherwise it is the HAPI container on this machine."""
+    explicit = os.environ.get("FHIR_URL")
+    if explicit:
+        return explicit
+    host, port = os.environ.get("KNOWLEDGE_FHIR_HOST"), os.environ.get("KNOWLEDGE_FHIR_PORT", "8080")
+    return f"http://{host}:{port}/fhir" if host else "http://localhost:8080/fhir"
+
+
+FHIR_URL = _default_url()
 FHIR_JSON = "application/fhir+json"
 
 

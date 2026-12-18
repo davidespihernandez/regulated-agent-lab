@@ -175,6 +175,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 10 | Astro, phase 1: local spikes (plain-Python adapter, postgres+pgvector sidecar, HAPI sidecar, shared `core/` in the build) | [docs/10-astro-phase1.md](docs/10-astro-phase1.md), `astro/david-espi-fhir-agent/` |
 | 11 | Astro, phase 2: the real agent loop behind the Astro adapter, local vs Astro evals (same model, same checkers) | [docs/11-astro-phase2.md](docs/11-astro-phase2.md), `astro/david-espi-fhir-agent/agent/main.py`, `steps/10_astro_evals.py` |
 | 12 | Astro, phase 3: RAG on the pgvector sidecar, incremental ingestion job, Chroma-vs-pgvector parity, 22-case evals | [docs/12-astro-phase3.md](docs/12-astro-phase3.md), `core/vectorstore.py`, `astro/david-espi-fhir-agent/ingestion/`, `steps/11_rag_parity.py` |
-| 13 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 13 | Astro, phase 4: the HAPI sidecar is filled by an ingestion job from a committed 12-patient sample; the agent finds it through `KNOWLEDGE_FHIR_*` | [docs/13-astro-phase4.md](docs/13-astro-phase4.md), `astro/david-espi-fhir-agent/ingestion/load_fhir.py`, `steps/12_make_fhir_sample.py`, `industries/healthcare-fhir/sample/` |
+| 14 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.

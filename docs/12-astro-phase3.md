@@ -112,3 +112,6 @@ uv run python steps/10_astro_evals.py --via local,astro --toolset v1 --repeats 3
   creates the extension itself.
 - Deployed ingestion needs a cron (`ast deploy --schedule spec_sync="..."`) and a reachable embedder: Ollama
   on a Mac is not reachable from Astro's cloud, so a deployed agent needs Bedrock (or similar) embeddings.
+
+> **Resolved in phase 4:** the sidecar is now loaded by an ingestion job, so the standalone `hapi-fhir` container is no
+> longer needed while the Astro project runs. See [docs/13-astro-phase4.md](13-astro-phase4.md).

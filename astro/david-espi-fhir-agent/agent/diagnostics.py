@@ -60,7 +60,8 @@ def _check_fhir() -> str:
 def _check_core() -> str:
     from core import fhir  # noqa: F401  (lives in the repo root, outside this project folder)
 
-    return f"imported core.fhir from {fhir.__file__}"
+    # FHIR_URL is what every tool really uses: it should be the sidecar (knowledge-fhir), not the host.
+    return f"imported core.fhir from {fhir.__file__}; tools query {fhir.FHIR_URL}; Patients there: {fhir.count('Patient')}"
 
 
 def report() -> str:

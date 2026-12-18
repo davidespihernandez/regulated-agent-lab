@@ -1,0 +1,78 @@
+{
+  "rule": "born <= 2005, >= 1 active MedicationRequest, >= 3 body-weight Observations, smallest 12 by size",
+  "source": "Synthea (https://github.com/synthetichealth/synthea), seed 42, Massachusetts",
+  "patients": [
+    {
+      "born": 1943,
+      "weights": 7,
+      "active_meds": 1,
+      "resources": 182
+    },
+    {
+      "born": 1945,
+      "weights": 10,
+      "active_meds": 3,
+      "resources": 574
+    },
+    {
+      "born": 1987,
+      "weights": 3,
+      "active_meds": 1,
+      "resources": 500
+    },
+    {
+      "born": 1976,
+      "weights": 10,
+      "active_meds": 1,
+      "resources": 536
+    },
+    {
+      "born": 1987,
+      "weights": 10,
+      "active_meds": 3,
+      "resources": 672
+    },
+    {
+      "born": 1981,
+      "weights": 5,
+      "active_meds": 3,
+      "resources": 686
+    },
+    {
+      "born": 1974,
+      "weights": 6,
+      "active_meds": 5,
+      "resources": 692
+    },
+    {
+      "born": 1967,
+      "weights": 11,
+      "active_meds": 2,
+      "resources": 818
+    },
+    {
+      "born": 1943,
+      "weights": 12,
+      "active_meds": 4,
+      "resources": 861
+    },
+    {
+      "born": 1947,
+      "weights": 11,
+      "active_meds": 4,
+      "resources": 857
+    },
+    {
+      "born": 1987,
+      "weights": 11,
+      "active_meds": 4,
+      "resources": 818
+    },
+    {
+      "born": 1996,
+      "weights": 12,
+      "active_meds": 2,
+      "resources": 912
+    }
+  ]
+}
