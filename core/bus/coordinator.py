@@ -5,22 +5,27 @@ It is the only agent with memory and the only one that talks to the user.
 
 import asyncio
 import json
+import re
 import time
 
 from core import llm
 from core.bus import kafka, memory
 from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope, new_id
 
-PLANNER_PROMPT = """You route questions for a FHIR assistant. There are two specialists:
-- "spec": answers from the FHIR specification (syntax, search parameters, rules, how a feature works).
-- "data": queries the local synthetic patient server (counts, values, dates, medications).
+PLANNER_PROMPT = """You route questions for a healthcare data assistant. There are two specialists:
+- "data": queries the local synthetic patient server (counts, values, dates, medications, allergies). It also \
+knows FHIR query syntax, so never ask a specialist about syntax: just ask the business question.
+- "policy": answers from the organisation's privacy and access policies (who may see or share what, which role, \
+which purpose). It cannot see patient data.
 Split the user's question into the sub-questions each specialist must answer, in order (at most 3). Every \
-sub-question must be self-contained (the specialist sees nothing else). Use only the specialists that are \
-needed; if one specialist is enough, use one task. Do not answer.
-Set "after_previous": true on a task ONLY if it needs the answer of the tasks before it (for example, it must \
-use a syntax that another specialist has to find first). Otherwise leave it false: those tasks run in parallel.
+sub-question must be self-contained (the specialist sees nothing else), and a policy question must say which \
+role is asking if the user said so. Use only the specialists that are needed; if one is enough, use one task. \
+Do not answer.
+Set "after_previous": true on a task if it needs the answer of the tasks before it, for example when it says \
+"that count", "that result" or "those patients", or when a policy question depends on a value the data \
+specialist has to find first (put the data task first). Otherwise leave it false: those tasks run in parallel.
 Reply with JSON only:
-{"tasks": [{"specialist": "spec" or "data", "question": "...", "after_previous": false}]}"""
+{"tasks": [{"specialist": "data" or "policy", "question": "...", "after_previous": false}]}"""
 
 SYNTH_PROMPT = """You merge the answers of specialists into one reply for the user.
 Use ONLY what the specialists said. If a specialist abstained or failed, say plainly what could not be \
@@ -52,6 +57,15 @@ def plan(question: str, history: str, model: str) -> tuple[list[dict], str]:
     except (json.JSONDecodeError, KeyError, TypeError, OSError):
         pass
     return [{"specialist": s, "question": question, "after_previous": False} for s in TOPIC_TASKS], "fallback"
+
+
+OPEN_DECISIONS = {"ALLOWED", "CONDITIONAL"}
+
+
+def decision_of(result: dict) -> str | None:
+    """The policy specialist's verdict, read from its first line ("DECISION: DENIED"). None if it gave none."""
+    m = re.match(r"\s*\**DECISION:\s*([A-Z_]+)", result.get("answer", ""))
+    return m.group(1) if m else None
 
 
 def stages_of(tasks: list[dict]) -> list[list[dict]]:
@@ -91,6 +105,16 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
                 question_to_send = t["question"]
                 if t["after_previous"]:
                     good = [r for r in previous if r["status"] == "answered"]
+                    # Policy gate: if the policy specialist said no (or did not say yes), nothing that reads
+                    # patient data may run. This is the coordinator acting as a policy enforcement point.
+                    blocked = [decision_of(r) or "NO_DECISION" for r in good
+                               if r["specialist"] == "policy" and t["specialist"] == "data"
+                               and (decision_of(r) or "NO_DECISION") not in OPEN_DECISIONS]
+                    if blocked:
+                        emit(f"policy gate: decision was {blocked[0]}, so the data step is not run")
+                        results.append({"specialist": t["specialist"], "status": "skipped",
+                                        "answer": f"not run: the policy decision was {blocked[0]}"})
+                        continue
                     if not good:  # do not let a specialist guess without the input it was promised
                         emit(f"skipping {t['specialist']}: the step before it did not produce an answer")
                         results.append({"specialist": t["specialist"], "status": "skipped",

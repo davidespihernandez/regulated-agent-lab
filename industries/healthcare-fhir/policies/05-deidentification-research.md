@@ -1,0 +1,15 @@
+# De-identification for Research
+
+> SYNTHETIC POLICY written for a learning lab. It is not the policy of any real organisation.
+
+## What must be removed
+Names, street addresses, phone numbers, email addresses, record numbers and any other direct identifier. Full
+dates are reduced to the year. Ages over 89 are reported as "90+".
+
+## Small groups
+A count that covers fewer than 10 patients must not be released, because a small group can identify a person.
+Report it as "fewer than 10".
+
+## Who approves
+Every research extract needs an approval from the Research Review Board before it is produced. The extract is
+produced by the data team, not by the researcher.

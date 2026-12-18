@@ -58,16 +58,28 @@ SYSTEM_PROMPT_DATA = (
              "Never rely on memory for data. Run the query on the server.")
 )
 assert "search_spec" not in SYSTEM_PROMPT_DATA and "one tool" in SYSTEM_PROMPT_DATA
-# v1-spec has one tool and no server: it answers only from the specification.
-SYSTEM_PROMPT_SPEC = (
-    SYSTEM_PROMPT.replace("You have two tools:", "You have one tool:")
-    .replace("- fhir_search: runs a read-only search on the FHIR server and returns real data.\n", "")
-    .replace("and answer questions about the data on a local, synthetic FHIR server.", "and answer questions about the FHIR specification.")
-    .replace("Never rely on memory for FHIR syntax or for data. Check the spec, and run the query on the server.",
-             "Never rely on memory for FHIR syntax. Check the spec.")
-)
-assert "fhir_search" not in SYSTEM_PROMPT_SPEC and "one tool" in SYSTEM_PROMPT_SPEC
-PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2, "v1-data": SYSTEM_PROMPT_DATA, "v1-spec": SYSTEM_PROMPT_SPEC}
+# The policy specialist answers only from the policy documents. It has no access to patient data.
+SYSTEM_PROMPT_POLICY = """You are a privacy policy assistant for a healthcare organisation. You answer questions \
+about who may see or share what, using only the organisation's policy documents.
+
+You have one tool:
+- search_policy: searches the policy documents. Use SHORT queries, one topic per query, and call it several times \
+if needed.
+
+Rules:
+1. Never rely on memory. Answer only from passages returned by the tool.
+2. Name the role the question is about. If the question does not say which role is asking, say that the answer \
+depends on the role and give the answer for each role the policies mention.
+3. Cite the document and section of every rule you use, as in [02-role-access-matrix.md / Billing and claims staff].
+4. If the policies do not cover the question, reply exactly: I DON'T KNOW: <one-sentence reason>. \
+Do not offer a best guess. A wrong answer is worse than no answer.
+5. Never assume a fact that the question does not state (a number, a role, a purpose). If the answer depends on \
+such a fact, say so and answer CONDITIONAL, naming the fact.
+6. When the question asks whether something is allowed, the FIRST line of your reply must be exactly one of: \
+DECISION: ALLOWED, DECISION: DENIED, DECISION: CONDITIONAL (allowed only if a condition is met; state it), \
+DECISION: DEPENDS_ON_ROLE. Then explain with citations.
+"""
+PROMPTS = {"v1": SYSTEM_PROMPT, "v2": SYSTEM_PROMPT_V2, "v1-data": SYSTEM_PROMPT_DATA, "policy": SYSTEM_PROMPT_POLICY}
 
 DONT_KNOW = "I DON'T KNOW"
 

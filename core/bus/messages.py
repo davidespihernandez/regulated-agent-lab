@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "localhost:19092")
 
 # One topic per specialist for tasks, one shared topic for results.
-TOPIC_TASKS = {"spec": "tasks.spec", "data": "tasks.data"}
+TOPIC_TASKS = {"data": "tasks.data", "policy": "tasks.policy"}
 TOPIC_RESULTS = "results"
 ALL_TOPICS = [*TOPIC_TASKS.values(), TOPIC_RESULTS]
 

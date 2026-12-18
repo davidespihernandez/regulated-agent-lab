@@ -6,19 +6,22 @@ safe to run two copies of it, or to restart it.
 
 import asyncio
 import json
+import re
 import time
 
 from core import agent
 from core.bus import kafka
 from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope
 
-TOOLSET = {"spec": "v1-spec", "data": "v1-data"}  # what each specialist is allowed to use
+# What each specialist is allowed to use. `data` also gets the FHIR spec search: the spec is a tool it uses
+# to build correct queries, not a separate agent (a user never asks "which parameter filters by date").
+TOOLSET = {"data": "v1", "policy": "policy"}
 
 
 def clean(answer: str) -> str:
-    """gpt-oss sometimes leaks its tool-call markup into the reply ("...【commentary to=functions.fhir_search
+    """gpt-oss sometimes leaks its tool-call markup into the reply ("...【commentary|assistant to=functions.fhir_search
     <|constrain|>json<|message|>{...}"). It is not part of the answer, and the next agent would read it as text."""
-    return answer.split("【commentary", 1)[0].split("<|", 1)[0].rstrip()
+    return re.split(r"【(?:commentary|assistant)|<\|", answer, maxsplit=1)[0].rstrip()
 
 
 async def run_specialist(name: str, model: str) -> None:

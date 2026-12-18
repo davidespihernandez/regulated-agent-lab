@@ -2,9 +2,9 @@
 
 Run each specialist in its own terminal, then ask a question:
 
-    LAB_MODEL=gpt-oss:20b uv run python steps/14_kafka_agents.py specialist spec
     LAB_MODEL=gpt-oss:20b uv run python steps/14_kafka_agents.py specialist data
-    LAB_MODEL=gpt-oss:20b uv run python steps/14_kafka_agents.py ask "How does _has work, and how many patients ...?"
+    LAB_MODEL=gpt-oss:20b uv run python steps/14_kafka_agents.py specialist data
+    LAB_MODEL=gpt-oss:20b uv run python steps/14_kafka_agents.py ask "Can billing see the medication list of ...?"
 """
 
 import argparse
@@ -24,7 +24,7 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("specialist")
-    sp.add_argument("name", choices=["spec", "data"])
+    sp.add_argument("name", choices=["data", "policy"])
     q = sub.add_parser("ask")
     q.add_argument("question")
     q.add_argument("--session", default="demo")

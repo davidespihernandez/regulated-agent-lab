@@ -262,13 +262,30 @@ SCHEMAS_V2 = SCHEMAS + [
 REGISTRY_DATA = {"fhir_search": fhir_search}
 SCHEMAS_DATA = [sc for sc in SCHEMAS if sc["function"]["name"] == "fhir_search"]
 
-# "v1-spec": only search_spec. The "spec" specialist of the Kafka lab (step 14) must not touch patient data.
-REGISTRY_SPEC = {"search_spec": search_spec}
-SCHEMAS_SPEC = [sc for sc in SCHEMAS if sc["function"]["name"] == "search_spec"]
+def search_policy(query: str, k: int = 3) -> str:
+    """Retrieve the policy passages closest in meaning to `query` (RAG over the synthetic policy documents)."""
+    from core import policies
+
+    hits = policies.search(query, k)
+    return json.dumps([{"source": h["source"], "text": h["text"]} for h in hits])
+
+
+REGISTRY_POLICY = {"search_policy": search_policy}
+SCHEMAS_POLICY = [{
+    "type": "function",
+    "function": {
+        "name": "search_policy",
+        "description": "Search the organisation's access and privacy policies. Returns the closest passages, each "
+                       "with the document and section it comes from.",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "short search phrase, e.g. 'billing medication list'"},
+        }, "required": ["query"]},
+    },
+}]
 
 TOOLSETS = {
     "v1": (REGISTRY, SCHEMAS),
     "v2": (REGISTRY_V2, SCHEMAS_V2),
     "v1-data": (REGISTRY_DATA, SCHEMAS_DATA),
-    "v1-spec": (REGISTRY_SPEC, SCHEMAS_SPEC),
+    "policy": (REGISTRY_POLICY, SCHEMAS_POLICY),
 }
