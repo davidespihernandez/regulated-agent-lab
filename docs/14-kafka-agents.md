@@ -43,6 +43,36 @@ uv run python steps/14_kafka_agents.py specialist data     # terminal 2
 uv run python steps/14_kafka_agents.py ask "How does _has work, and how many patients are on the server?"
 ```
 
+## Realistic questions, and when the coordinator chains steps
+
+My first demo question ("how does `_has` work, and how many patients are there?") was contrived: two unrelated
+halves, picked only so that both specialists had work. It showed the mechanics but not a reason to use a bus.
+These are closer to what a FHIR developer asks. All answers were checked against the server with a direct query.
+
+| Question | Plan chosen by the model | Answer | Server says |
+|---|---|---|---|
+| How many patients on the server were born before 1960? | `data` only (one task) | 9 | 9 |
+| Which search parameter filters Encounters by date range, and how many Encounters started during 2023? | `spec` + `data`, in parallel | `date`; 235 | 235 |
+| Which modifier searches Observations by code text, and how many have a code text containing "weight"? | `spec` + `data`, in parallel | `:text`; 877 | 877 |
+
+Two honest points. The planner correctly used **one** specialist when one was enough. But for the last two it
+chose **parallel** tasks, because the data specialist already knew the syntax: there was no real dependency, so
+the bus bought nothing over the single agent of step 7.
+
+**Chaining.** The coordinator can also run steps in order. The planner marks a task `after_previous: true`; the
+coordinator then waits for the earlier tasks, appends their answers to that task's question, and sends it. If
+the earlier step did not answer (abstained, failed, timed out), the dependent step is **not run**, instead of
+letting a specialist guess without the input it was promised. The planner did not choose chaining on its own for
+any of the questions above, so I tested that path with a **forced plan** (a mechanism test, not a planner test):
+
+- `spec` answers "the modifier is `:text`" → that text travels inside the `data` task → `data` runs
+  `code:text=weight` and gets 877 (it printed `stage 1: alone (spec)`, then `stage 2: alone (data)`).
+- `spec` abstains ("I DON'T KNOW: ... does not contain any information about the colour of the HAPI logo") →
+  `skipping data: the step before it did not produce an answer`, and the final answer says it found nothing.
+
+Finding a question where the dependency is *real* is harder than it sounds with a model that already knows FHIR.
+That is a useful result in itself: do not add agents to a design just because the diagram looks good.
+
 ## A traced question (real run, `gpt-oss:20b`)
 
 ```
@@ -90,9 +120,12 @@ specialist finishes in 2.4 s and the spec specialist in 18.5 s, so the user wait
   specialist that never comes back.
 - **Two extra model calls per question** (plan, then merge) are the price of the coordinator. The first plan took
   about 6 s, the follow-up 1.4 s; I did not isolate why (model load and two specialists starting are candidates).
+- **Leaked tool markup.** `gpt-oss` sometimes ends an answer with its own tool-call text (`【commentary to=functions...
+  <|constrain|>json...`). I saw it in 3 of about 10 specialist answers. The next agent would read it as content, so
+  `specialist.clean()` cuts it. Not re-run end to end after adding it; the string handling was tested alone.
 - **Sizes of the sample:** two questions and one duplicate test. This shows the mechanics, not a benchmark.
 
 ## Next
 
-Run the 22-case battery through the bus and compare with the direct loop (same question: does Kafka cost
-accuracy or only latency?), then move the specialists into Astro containers with their own broker.
+Run the 22-case battery through the bus and compare with the direct loop (does Kafka cost accuracy or only
+latency?), then move the specialists into Astro containers with their own broker.

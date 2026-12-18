@@ -15,6 +15,12 @@ from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope
 TOOLSET = {"spec": "v1-spec", "data": "v1-data"}  # what each specialist is allowed to use
 
 
+def clean(answer: str) -> str:
+    """gpt-oss sometimes leaks its tool-call markup into the reply ("...【commentary to=functions.fhir_search
+    <|constrain|>json<|message|>{...}"). It is not part of the answer, and the next agent would read it as text."""
+    return answer.split("【commentary", 1)[0].split("<|", 1)[0].rstrip()
+
+
 async def run_specialist(name: str, model: str) -> None:
     topic = TOPIC_TASKS[name]
     consumer = await kafka.start_consumer(topic, group_id=f"specialist-{name}", from_start=True)
@@ -38,7 +44,7 @@ async def run_specialist(name: str, model: str) -> None:
                     {
                         "specialist": name,
                         "status": result.status,
-                        "answer": result.answer,
+                        "answer": clean(result.answer),
                         "tool_calls": [f"{s.tool}({json.dumps(s.arguments)})" for s in result.steps],
                         "model_calls": result.model_calls,
                         "seconds": round(time.time() - started, 1),

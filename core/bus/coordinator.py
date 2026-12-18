@@ -14,9 +14,13 @@ from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope, new_id
 PLANNER_PROMPT = """You route questions for a FHIR assistant. There are two specialists:
 - "spec": answers from the FHIR specification (syntax, search parameters, rules, how a feature works).
 - "data": queries the local synthetic patient server (counts, values, dates, medications).
-Split the user's question into the sub-questions each specialist must answer. Every sub-question must be \
-self-contained (the specialist sees nothing else). Use only the specialists that are needed. Do not answer.
-Reply with JSON only: {"tasks": [{"specialist": "spec" or "data", "question": "..."}]}"""
+Split the user's question into the sub-questions each specialist must answer, in order (at most 3). Every \
+sub-question must be self-contained (the specialist sees nothing else). Use only the specialists that are \
+needed; if one specialist is enough, use one task. Do not answer.
+Set "after_previous": true on a task ONLY if it needs the answer of the tasks before it (for example, it must \
+use a syntax that another specialist has to find first). Otherwise leave it false: those tasks run in parallel.
+Reply with JSON only:
+{"tasks": [{"specialist": "spec" or "data", "question": "...", "after_previous": false}]}"""
 
 SYNTH_PROMPT = """You merge the answers of specialists into one reply for the user.
 Use ONLY what the specialists said. If a specialist abstained or failed, say plainly what could not be \
@@ -38,15 +42,29 @@ def plan(question: str, history: str, model: str) -> tuple[list[dict], str]:
         )
         tasks = json.loads(reply["message"]["content"])["tasks"]
         ok = [
-            {"specialist": t["specialist"], "question": t["question"]}
+            {"specialist": t["specialist"], "question": t["question"], "after_previous": t.get("after_previous") is True}
             for t in tasks
             if t.get("specialist") in TOPIC_TASKS and isinstance(t.get("question"), str) and t["question"].strip()
         ]
-        if ok and len(ok) == len(tasks) <= 2 and len({t["specialist"] for t in ok}) == len(ok):
+        if ok and len(ok) == len(tasks) <= 3:
+            ok[0]["after_previous"] = False  # nothing comes before the first task
             return ok, "llm"
     except (json.JSONDecodeError, KeyError, TypeError, OSError):
         pass
-    return [{"specialist": s, "question": question} for s in TOPIC_TASKS], "fallback"
+    return [{"specialist": s, "question": question, "after_previous": False} for s in TOPIC_TASKS], "fallback"
+
+
+def stages_of(tasks: list[dict]) -> list[list[dict]]:
+    """Group tasks into stages. Tasks of one stage run in parallel; a task with after_previous starts a new stage."""
+    stages: list[list[dict]] = []
+    for t in tasks:
+        if t["after_previous"] and stages:
+            stages.append([t])
+        elif stages:
+            stages[-1].append(t)
+        else:
+            stages.append([t])
+    return stages
 
 
 async def ask(question: str, session_id: str, model: str, emit=print, timeout: float = 240) -> dict:
@@ -60,32 +78,49 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
     # Listen to results BEFORE sending tasks, so a fast answer cannot be missed.
     consumer = await kafka.start_consumer(TOPIC_RESULTS, group_id=f"coordinator-{cid}", from_start=False)
     producer = await kafka.start_producer()
+    results: list[dict] = []  # in plan order
     try:
-        pending: dict[str, str] = {}
-        for t in tasks:
-            env = Envelope(session_id, cid, new_id(), "task", "coordinator", {"question": t["question"]})
-            pending[env.task_id] = t["specialist"]
-            await kafka.publish(producer, TOPIC_TASKS[t["specialist"]], env)
-
-        results: dict[str, dict] = {}
         deadline = time.time() + timeout
-        while len(results) < len(pending) and time.time() < deadline:
-            try:
-                msg = await asyncio.wait_for(consumer.getone(), timeout=max(0.1, deadline - time.time()))
-            except TimeoutError:
-                break
-            env = Envelope.decode(msg.value)
-            if env.correlation_id == cid and env.task_id in pending:  # ignore other questions' results
-                results[env.task_id] = env.payload
-        for task_id, spec in pending.items():
-            if task_id not in results:
-                results[task_id] = {"specialist": spec, "status": "timeout", "answer": f"no answer in {timeout:.0f} s"}
-                emit(f"timeout waiting for specialist-{spec}")
+        previous: list[dict] = []  # results of the stage that just finished
+        for number, stage in enumerate(stages_of(tasks), start=1):
+            if len(stages_of(tasks)) > 1:
+                emit(f"stage {number}: " + ("in parallel" if len(stage) > 1 else "alone") + f" ({', '.join(t['specialist'] for t in stage)})")
+            pending: dict[str, str] = {}
+            stage_results: dict[str, dict] = {}
+            for t in stage:
+                question_to_send = t["question"]
+                if t["after_previous"]:
+                    good = [r for r in previous if r["status"] == "answered"]
+                    if not good:  # do not let a specialist guess without the input it was promised
+                        emit(f"skipping {t['specialist']}: the step before it did not produce an answer")
+                        results.append({"specialist": t["specialist"], "status": "skipped",
+                                        "answer": "not run: it depends on a step that did not answer"})
+                        continue
+                    context = "\n\n".join(f"[{r['specialist']}] {r['answer'][:1500]}" for r in good)
+                    question_to_send += f"\n\nContext from an earlier specialist (use it if it helps):\n{context}"
+                env = Envelope(session_id, cid, new_id(), "task", "coordinator", {"question": question_to_send})
+                pending[env.task_id] = t["specialist"]
+                await kafka.publish(producer, TOPIC_TASKS[t["specialist"]], env)
+
+            while len(stage_results) < len(pending) and time.time() < deadline:
+                try:
+                    msg = await asyncio.wait_for(consumer.getone(), timeout=max(0.1, deadline - time.time()))
+                except TimeoutError:
+                    break
+                env = Envelope.decode(msg.value)
+                if env.correlation_id == cid and env.task_id in pending:  # ignore other questions' results
+                    stage_results[env.task_id] = env.payload
+            for task_id, spec in pending.items():
+                if task_id not in stage_results:
+                    stage_results[task_id] = {"specialist": spec, "status": "timeout", "answer": f"no answer in {timeout:.0f} s"}
+                    emit(f"timeout waiting for specialist-{spec}")
+            previous = list(stage_results.values())
+            results.extend(previous)
     finally:
         await consumer.stop()
         await producer.stop()
 
-    parts = "\n\n".join(f"[{r['specialist']}] status={r['status']}\n{r['answer']}" for r in results.values())
+    parts = "\n\n".join(f"[{r['specialist']}] status={r['status']}\n{r['answer']}" for r in results)
     reply = await asyncio.to_thread(
         llm.chat,
         [{"role": "system", "content": SYNTH_PROMPT},
@@ -95,4 +130,4 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
     answer = reply["message"]["content"].strip()
     memory.append(session_id, question, answer)
     emit("memory: turn saved")
-    return {"answer": answer, "results": list(results.values()), "plan_source": source, "correlation_id": cid}
+    return {"answer": answer, "results": results, "plan_source": source, "correlation_id": cid}
