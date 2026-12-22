@@ -58,14 +58,17 @@ def _history_text(session_id: str) -> str:
     return "\n".join(f"User: {q}\nAssistant: {a}" for q, a in turns)
 
 
-def plan(question: str, history: str, model: str) -> tuple[list[dict], str]:
+MERGE_MIN_SECONDS = 30  # the final merge always gets at least this long, even if the specialists used the budget
+
+
+def plan(question: str, history: str, model: str, timeout: float = 300) -> tuple[list[dict], str]:
     """Ask the model which patient-data sub-questions are needed. An empty list is a valid answer.
     If its JSON is unusable, fall back to sending the whole question to the data specialist."""
     user = (f"Conversation so far:\n{history}\n\n" if history else "") + f"Question: {question}"
     try:
         reply = llm.chat(
             [{"role": "system", "content": PLANNER_PROMPT}, {"role": "user", "content": user}],
-            model=model, format="json", temperature=0, num_ctx=8192,
+            model=model, format="json", temperature=0, num_ctx=8192, timeout=timeout,
         )
         tasks = json.loads(reply["message"]["content"])["tasks"]
         ok = [
@@ -144,6 +147,8 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
         return {"answer": f"Which role are you acting as? One of: {', '.join(roles.ROLES)}.", "results": [],
                 "plan_source": "role-required", "correlation_id": None}
     cid = new_id()
+    started = time.time()
+    deadline = started + timeout  # one budget for the whole question: Kafka waits AND model calls
     history = _history_text(session_id)
     emit(f"memory: {len(memory.load(session_id))} earlier turn(s) loaded for session {session_id}")
 
@@ -151,8 +156,6 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
     consumer = await kafka.start_consumer(TOPIC_RESULTS, group_id=f"coordinator-{cid}", from_start=False)
     producer = await kafka.start_producer()
     try:
-        deadline = time.time() + timeout
-
         # ---- Step 0: the policy check. Plain code, so no model can decide to skip it. ----
         asked = POLICY_REQUEST.format(auth=f"{roles.announcement(role)} Judge the request for that role.\n\n" if role else "",
                                       history=f"Conversation so far:\n{history}\n\n" if history else "", question=question)
@@ -172,7 +175,7 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
             return {"answer": answer, "results": [policy], "plan_source": f"policy-{verdict}", "correlation_id": cid}
 
         # ---- Step 1: which patient-data questions are needed? ----
-        tasks, source = await asyncio.to_thread(plan, question, history, model)
+        tasks, source = await asyncio.to_thread(plan, question, history, model, max(10.0, deadline - time.time()))
         emit(f"plan ({source}): " + ("; ".join(f"{t['specialist']}: {t['question']!r}" for t in tasks) or "no patient data needed"))
 
         if not tasks and policy["status"] == "abstained":
@@ -231,12 +234,17 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
 
     shown = [r for r in results if visible(r)]
     parts = "\n\n".join(f"[{r['specialist']}] status={r['status']}\n{r['answer']}" for r in shown)
-    reply = await asyncio.to_thread(
-        llm.chat,
-        [{"role": "system", "content": SYNTH_PROMPT},
-         {"role": "user", "content": f"Question: {question}\n\nSpecialist answers:\n{parts}"}],
-        model=model, temperature=0, num_ctx=8192,
-    )
+    try:
+        reply = await asyncio.to_thread(
+            llm.chat,
+            [{"role": "system", "content": SYNTH_PROMPT},
+             {"role": "user", "content": f"Question: {question}\n\nSpecialist answers:\n{parts}"}],
+            model=model, temperature=0, num_ctx=8192, timeout=max(MERGE_MIN_SECONDS, deadline - time.time()),
+        )
+    except OSError as e:  # includes TimeoutError: say so, keep the evidence, and do not save a turn that never happened
+        emit(f"merge step failed: {type(e).__name__}")
+        return {"answer": "I could not finish composing an answer in the time available, so I am not answering.",
+                "results": results, "plan_source": f"{source}+merge-timeout", "correlation_id": cid}
     answer = reply["message"]["content"].strip()
     memory.append(session_id, question, answer)
     emit("memory: turn saved")

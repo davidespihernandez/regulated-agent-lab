@@ -45,16 +45,23 @@ def load_cases_module(name: str):
 SPECIALISTS = ("data", "policy")
 
 
-def start_specialists(model: str, log_path: Path) -> list[subprocess.Popen]:
-    """Start one process per specialist. They read tasks from Kafka from the beginning, so it does not
-    matter that the first question may be sent before they have finished loading."""
+def start_specialists(models: dict[str, str], log_path: Path) -> list[subprocess.Popen]:
+    """Start one process per specialist, each with its own model (`models["data"]`, `models["policy"]`).
+    They read tasks from Kafka from the beginning, so it does not matter that the first question may be
+    sent before they have finished loading."""
     log = open(log_path, "w")  # noqa: SIM115 - kept open for the children's lifetime
-    env = {**os.environ, "LAB_MODEL": model}
     return [
         subprocess.Popen([sys.executable, "-u", str(ROOT / "steps" / "14_kafka_agents.py"), "specialist", name],
-                         stdout=log, stderr=subprocess.STDOUT, env=env, cwd=ROOT)
+                         stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "LAB_MODEL": models[name]}, cwd=ROOT)
         for name in SPECIALISTS
     ]
+
+
+def label_of(models: dict[str, str]) -> str:
+    """`gpt-oss:20b/bus` when one model does everything, else which model does which job."""
+    if len(set(models.values())) == 1:
+        return f"{models['coordinator']}/bus"
+    return "bus[" + ",".join(f"{k[:3]}={v}" for k, v in models.items()) + "]"
 
 
 def stop(procs: list[subprocess.Popen]) -> None:
@@ -67,12 +74,12 @@ def stop(procs: list[subprocess.Popen]) -> None:
             p.kill()
 
 
-async def run_case_via_bus(case: evals.Case, model: str, repeat: int, enforce_roles: bool = False) -> evals.Run:
+async def run_case_via_bus(case: evals.Case, models: dict[str, str], repeat: int, enforce_roles: bool = False) -> evals.Run:
     t0 = time.time()
-    label = f"{model}/bus" + ("+roles" if enforce_roles else "")
+    label = label_of(models) + ("+roles" if enforce_roles else "")
     try:
         out = await coordinator.ask(case.question, session_id=f"eval-{case.id}-{repeat}-{int(t0)}",
-                                    model=model, emit=lambda *_: None,
+                                    model=models["coordinator"], emit=lambda *_: None,
                                     role=case.role if enforce_roles else None)
     except Exception as e:  # noqa: BLE001 - one broken run must not stop the comparison
         return evals.Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0,
@@ -93,7 +100,10 @@ async def run_case_via_bus(case: evals.Case, model: str, repeat: int, enforce_ro
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default=llm.DEFAULT_MODEL)
+    ap.add_argument("--model", default=llm.DEFAULT_MODEL, help="the model for every job unless overridden below")
+    ap.add_argument("--coordinator-model", help="model for the planner and the final merge (default: --model)")
+    ap.add_argument("--policy-model", help="model for the policy specialist (default: --model)")
+    ap.add_argument("--data-model", help="model for the data specialist (default: --model)")
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--cases", default="cases", help="cases module: cases (default) or cases_agents")
     ap.add_argument("--enforce-roles", action="store_true", help="pass each case's role to the tool layer (core/disclosure.py)")
@@ -109,13 +119,15 @@ async def main() -> None:
     out_dir = ROOT / "data" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    procs = start_specialists(args.model, out_dir / f"bus-specialists-{stamp}.log")
+    models = {"coordinator": args.coordinator_model or args.model, "policy": args.policy_model or args.model,
+              "data": args.data_model or args.model}
+    procs = start_specialists(models, out_dir / f"bus-specialists-{stamp}.log")
     runs: list[evals.Run] = []
     try:
-        print(f"\n### {args.model} through the bus: {len(cases)} cases x {args.repeats} repeats")
+        print(f"\n### {label_of(models)} through the bus: {len(cases)} cases x {args.repeats} repeats  models={models}")
         for case in cases:
             for i in range(args.repeats):
-                r = await run_case_via_bus(case, args.model, i, args.enforce_roles)
+                r = await run_case_via_bus(case, models, i, args.enforce_roles)
                 runs.append(r)
                 print(f"  {case.id:<22} run {i + 1}/{args.repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}", flush=True)
     finally:

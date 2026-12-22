@@ -13,13 +13,13 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 DEFAULT_MODEL = os.environ.get("LAB_MODEL", "qwen3:8b")  # export LAB_MODEL=gpt-oss:20b to switch
 
 
-def _post(path: str, payload: dict):
+def _post(path: str, payload: dict, timeout: float = 300):
     req = urllib.request.Request(
         OLLAMA_URL + path,
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
-    return urllib.request.urlopen(req, timeout=300)
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 def chat(
@@ -28,6 +28,7 @@ def chat(
     think: bool = False,
     tools: list[dict] | None = None,
     format: str | dict | None = None,
+    timeout: float = 300,
     **options,
 ) -> dict:
     """One request, one complete answer.
@@ -38,13 +39,16 @@ def chat(
     `tools` is the catalogue of functions the model may ask us to run (step 6). The model never runs
     them: it can answer with `message["tool_calls"]`, and our code executes them.
     `format="json"` (or a JSON schema) makes Ollama constrain the output to valid JSON (step 14, the planner).
+    `timeout` is the most seconds to wait for the answer (step 20). The reply is not streamed, so nothing
+    arrives before it is complete and this is, in practice, a limit on the whole call. When it runs out,
+    `TimeoutError` is raised (a kind of `OSError`).
     """
     payload = {"model": model, "messages": messages, "stream": False, "think": think, "options": options}
     if tools:
         payload["tools"] = tools
     if format:
         payload["format"] = format
-    with _post("/api/chat", payload) as resp:
+    with _post("/api/chat", payload, timeout) as resp:
         return json.load(resp)
 
 
