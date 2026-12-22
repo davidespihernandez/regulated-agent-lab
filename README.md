@@ -181,6 +181,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 16 | User-level questions with policy: single agent vs bus. The bus leaked medications to the front desk 3/3 because the planner skipped the policy step | [docs/16-user-level-cases.md](docs/16-user-level-cases.md), `industries/healthcare-fhir/cases_agents.py` |
 | 17 | A mandatory, code-level policy step before any data is read: closes the front-desk leak (0/3 to 3/3), but costs about 2.5x the time, over-refuses when no role is given, and still shows withheld counts | [docs/17-policy-first.md](docs/17-policy-first.md), `core/bus/coordinator.py` |
 | 18 | The "fewer than 10" rule enforced in code where tool output reaches the model, with the role as a parameter: withheld numbers shown 7/12 -> 0/20 runs. One rule only | [docs/18-small-cell-suppression.md](docs/18-small-cell-suppression.md), `core/disclosure.py` |
-| 19 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 19 | The role as a parameter, also told to the policy step: spoofing blocked 10/10, role-less front desk and billing leak 0/20. A single agent with the same tool layer then beats the bus on these cases (99 % vs 83 %) | [docs/19-authenticated-role.md](docs/19-authenticated-role.md), `core/roles.py` |
+| 20 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.

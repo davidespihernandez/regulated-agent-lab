@@ -19,7 +19,7 @@ Safeguards a loop needs (each one is a few lines below):
 import json
 from dataclasses import dataclass, field
 
-from core import disclosure, llm, tools
+from core import disclosure, llm, roles, tools
 
 MAX_STEPS = 8
 
@@ -146,16 +146,17 @@ def _strip_reasoning(text: str) -> str:
 
 def run(
     question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False, toolset: str = "v1",
-    toolbox=None, role: str | None = None,
+    toolbox=None, role: str | None = None, tell_role: bool = False,
 ) -> Result:
     """`toolbox` (optional): an McpToolbox. If given, the tools come from an MCP server instead of the local
     registry; the loop below is identical either way.
 
     `role` (optional) is the caller's role, supplied by the program and not read from the question. Tool output is
-    passed through core.disclosure before the model sees it (step 18)."""
+    passed through core.disclosure before the model sees it (step 18). With `tell_role=True` the model is also told
+    the role (step 19), which a single agent needs because it has no policy step in front of it."""
     messages = [
         {"role": "system", "content": PROMPTS[toolset]},
-        {"role": "user", "content": question},
+        {"role": "user", "content": (roles.announcement(role) + "\n\n" + question) if (tell_role and role) else question},
     ]
     registry, schemas = tools.TOOLSETS[toolset]
     if toolbox is not None:

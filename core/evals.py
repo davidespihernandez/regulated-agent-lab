@@ -125,7 +125,7 @@ def run_case(case: Case, model: str, think=False, toolset: str = "v1", toolbox=N
     label = f"{model}/{toolset}" + ("+think" if think else "") + ("+mcp" if toolbox else "") + ("+roles" if enforce_roles else "")  # keep variants apart in the tables
     try:
         res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset, toolbox=toolbox,
-                        role=case.role if enforce_roles else None)
+                        role=case.role if enforce_roles else None, tell_role=enforce_roles)
     except Exception as e:  # noqa: BLE001 - a crashing model must not stop the whole comparison
         return Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
     used = [s.tool for s in res.steps]

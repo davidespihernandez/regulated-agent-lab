@@ -89,8 +89,7 @@ The original 22-case battery (FHIR mechanics, no roles stated):
 
 ## What to build next (not built, not measured)
 
-- **Role as an authenticated parameter**, not text: `ask(question, role=...)`. With no role the coordinator should ask,
-  not proceed.
+- **Role as an authenticated parameter**, not text: built in step 19, see [docs/19-authenticated-role.md](19-authenticated-role.md).
 - **Small-cell suppression where the data is read** (the tool layer): built in step 18, see
   [docs/18-small-cell-suppression.md](18-small-cell-suppression.md). The leak went from 7 of 12 runs to 0 of 20.
 - A re-measurement of both, on a fresh set of cases.

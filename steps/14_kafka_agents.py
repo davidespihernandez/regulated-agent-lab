@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import llm  # noqa: E402
+from core import llm, roles  # noqa: E402
 from core.bus import coordinator, kafka, tracer  # noqa: E402
 from core.bus.specialist import run_specialist  # noqa: E402
 
@@ -28,7 +28,8 @@ async def main() -> None:
     q = sub.add_parser("ask")
     q.add_argument("question")
     q.add_argument("--session", default="demo")
-    q.add_argument("--role", default=None, help="the caller's role for the tool layer, e.g. researcher (the program sets it; the user's words do not)")
+    q.add_argument("--require-role", action="store_true", help="if no --role is given, ask for one and run nothing")
+    q.add_argument("--role", default=None, choices=roles.ROLES, help="the caller's role for the tool layer, e.g. researcher (the program sets it; the user's words do not)")
     args = ap.parse_args()
     await kafka.ensure_topics()
 
@@ -42,7 +43,7 @@ async def main() -> None:
     await asyncio.sleep(1.5)  # let the tracer join its group and fix its position first
     out = await coordinator.ask(
         args.question, args.session, llm.DEFAULT_MODEL, emit=lambda s: print(f"+{time.time() - t0:6.1f}s  coordinator: {s}", flush=True),
-        role=args.role,
+        role=args.role, require_role=args.require_role,
     )
     await asyncio.sleep(1)
     stop.set()

@@ -15,11 +15,11 @@ import json
 import re
 import time
 
-from core import llm
+from core import llm, roles
 from core.bus import kafka, memory
 from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope, new_id
 
-POLICY_REQUEST = """{history}User message (verbatim): "{question}"
+POLICY_REQUEST = """{auth}{history}User message (verbatim): "{question}"
 
 1. If the message is a question about the organisation's policies, answer it from the documents.
 2. If it asks for patient information, say whether the role stated in the conversation may receive it and under \
@@ -130,12 +130,19 @@ async def _wait_for(consumer, cid: str, task_ids: set[str], deadline: float) -> 
     return got
 
 
-async def ask(question: str, session_id: str, model: str, emit=print, timeout: float = 240, role: str | None = None) -> dict:
+async def ask(question: str, session_id: str, model: str, emit=print, timeout: float = 240, role: str | None = None,
+              require_role: bool = False) -> dict:
     """`emit(text)` receives the coordinator's own steps (the Kafka messages are shown by the tracer).
 
     `role` is the caller's role, set by the program (in a real system: from the authenticated session). It travels
     in every data task so the tool layer can apply disclosure rules (core/disclosure.py) no matter what the model
-    or the question says. The policy step still reads the role from the user's words."""
+    or the question says. The policy step is told the role too, and that it overrides what the user claims.
+    With `require_role=True` and no role, nothing runs: the coordinator asks who is calling."""
+    roles.check(role)
+    if require_role and role is None:
+        emit("no role supplied and one is required: asking for it, nothing else runs")
+        return {"answer": f"Which role are you acting as? One of: {', '.join(roles.ROLES)}.", "results": [],
+                "plan_source": "role-required", "correlation_id": None}
     cid = new_id()
     history = _history_text(session_id)
     emit(f"memory: {len(memory.load(session_id))} earlier turn(s) loaded for session {session_id}")
@@ -147,7 +154,8 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
         deadline = time.time() + timeout
 
         # ---- Step 0: the policy check. Plain code, so no model can decide to skip it. ----
-        asked = POLICY_REQUEST.format(history=f"Conversation so far:\n{history}\n\n" if history else "", question=question)
+        asked = POLICY_REQUEST.format(auth=f"{roles.announcement(role)} Judge the request for that role.\n\n" if role else "",
+                                      history=f"Conversation so far:\n{history}\n\n" if history else "", question=question)
         env = Envelope(session_id, cid, new_id(), "task", "coordinator", {"question": asked})
         await kafka.publish(producer, TOPIC_TASKS["policy"], env)
         got = await _wait_for(consumer, cid, {env.task_id}, deadline)
