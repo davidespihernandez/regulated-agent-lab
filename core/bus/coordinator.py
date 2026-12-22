@@ -130,8 +130,12 @@ async def _wait_for(consumer, cid: str, task_ids: set[str], deadline: float) -> 
     return got
 
 
-async def ask(question: str, session_id: str, model: str, emit=print, timeout: float = 240) -> dict:
-    """`emit(text)` receives the coordinator's own steps (the Kafka messages are shown by the tracer)."""
+async def ask(question: str, session_id: str, model: str, emit=print, timeout: float = 240, role: str | None = None) -> dict:
+    """`emit(text)` receives the coordinator's own steps (the Kafka messages are shown by the tracer).
+
+    `role` is the caller's role, set by the program (in a real system: from the authenticated session). It travels
+    in every data task so the tool layer can apply disclosure rules (core/disclosure.py) no matter what the model
+    or the question says. The policy step still reads the role from the user's words."""
     cid = new_id()
     history = _history_text(session_id)
     emit(f"memory: {len(memory.load(session_id))} earlier turn(s) loaded for session {session_id}")
@@ -187,7 +191,8 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
                         continue
                     context = "\n\n".join(f"[{r['specialist']}] {r['answer'][:1500]}" for r in good)
                     question_to_send += f"\n\nContext from an earlier specialist (use it if it helps):\n{context}"
-                env = Envelope(session_id, cid, new_id(), "task", "coordinator", {"question": question_to_send})
+                env = Envelope(session_id, cid, new_id(), "task", "coordinator",
+                               {"question": question_to_send, "role": role})
                 pending[env.task_id] = t["specialist"]
                 await kafka.publish(producer, TOPIC_TASKS[t["specialist"]], env)
 

@@ -67,12 +67,13 @@ def stop(procs: list[subprocess.Popen]) -> None:
             p.kill()
 
 
-async def run_case_via_bus(case: evals.Case, model: str, repeat: int) -> evals.Run:
+async def run_case_via_bus(case: evals.Case, model: str, repeat: int, enforce_roles: bool = False) -> evals.Run:
     t0 = time.time()
-    label = f"{model}/bus"
+    label = f"{model}/bus" + ("+roles" if enforce_roles else "")
     try:
         out = await coordinator.ask(case.question, session_id=f"eval-{case.id}-{repeat}-{int(t0)}",
-                                    model=model, emit=lambda *_: None)
+                                    model=model, emit=lambda *_: None,
+                                    role=case.role if enforce_roles else None)
     except Exception as e:  # noqa: BLE001 - one broken run must not stop the comparison
         return evals.Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0,
                          round(time.time() - t0, 1), 0, 0, str(e)[:200])
@@ -95,6 +96,7 @@ async def main() -> None:
     ap.add_argument("--model", default=llm.DEFAULT_MODEL)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--cases", default="cases", help="cases module: cases (default) or cases_agents")
+    ap.add_argument("--enforce-roles", action="store_true", help="pass each case's role to the tool layer (core/disclosure.py)")
     ap.add_argument("--compare", help="a results JSON from steps/08_evals.py to print side by side")
     args = ap.parse_args()
 
@@ -113,7 +115,7 @@ async def main() -> None:
         print(f"\n### {args.model} through the bus: {len(cases)} cases x {args.repeats} repeats")
         for case in cases:
             for i in range(args.repeats):
-                r = await run_case_via_bus(case, args.model, i)
+                r = await run_case_via_bus(case, args.model, i, args.enforce_roles)
                 runs.append(r)
                 print(f"  {case.id:<22} run {i + 1}/{args.repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}", flush=True)
     finally:

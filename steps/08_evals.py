@@ -42,6 +42,7 @@ def main() -> None:
     ap.add_argument("--tools", default="v1", help="tool sets to compare, e.g. v1,v2 (v2 = fhir_read + lookup_code + clearer errors)")
     ap.add_argument("--think", action="store_true", help="enable the model's reasoning phase")
     ap.add_argument("--mcp", action="store_true", help="get the tools from an MCP server (core/mcp_server.py) instead of in-process")
+    ap.add_argument("--enforce-roles", action="store_true", help="pass each case's role to the tool layer (core/disclosure.py)")
     ap.add_argument("--cases", default="cases", help="cases module: cases (default) or cases_agents")
     args = ap.parse_args()
     cases_mod = load_cases_module(args.cases)
@@ -65,7 +66,8 @@ def main() -> None:
         sys.exit("some reference solutions fail: fix the cases before blaming any model")
     print(f"\n== Agent: {len(cases)} cases x {args.repeats} repeats x {len(models)} model(s) x {len(args.tools.split(','))} toolset(s) ==")
     runs = evals.run_all(cases, models, args.repeats, think={m: args.think for m in models},
-                         toolsets=[t.strip() for t in args.tools.split(",")], mcp=args.mcp)
+                         toolsets=[t.strip() for t in args.tools.split(",")], mcp=args.mcp,
+                         enforce_roles=args.enforce_roles)
 
     print("\n" + evals.summarize(runs))
     out = ROOT / "data" / "results"

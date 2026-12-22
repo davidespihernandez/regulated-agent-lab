@@ -19,7 +19,7 @@ Safeguards a loop needs (each one is a few lines below):
 import json
 from dataclasses import dataclass, field
 
-from core import llm, tools
+from core import disclosure, llm, tools
 
 MAX_STEPS = 8
 
@@ -146,10 +146,13 @@ def _strip_reasoning(text: str) -> str:
 
 def run(
     question: str, model: str = llm.DEFAULT_MODEL, max_steps: int = MAX_STEPS, verbose: bool = True, think=False, toolset: str = "v1",
-    toolbox=None,
+    toolbox=None, role: str | None = None,
 ) -> Result:
     """`toolbox` (optional): an McpToolbox. If given, the tools come from an MCP server instead of the local
-    registry; the loop below is identical either way."""
+    registry; the loop below is identical either way.
+
+    `role` (optional) is the caller's role, supplied by the program and not read from the question. Tool output is
+    passed through core.disclosure before the model sees it (step 18)."""
     messages = [
         {"role": "system", "content": PROMPTS[toolset]},
         {"role": "user", "content": question},
@@ -187,6 +190,7 @@ def run(
                 output = toolbox.call(name, args)  # same call, but it travels over MCP to the server process
             else:
                 output = tools.run_tool(name, args, registry)  # never raises: errors come back as text
+            output = disclosure.apply(role, name, output)  # the model only ever sees the filtered text
             step = Step(len(result.steps) + 1, name, args, output, _is_error(output))
             result.steps.append(step)
             if verbose:

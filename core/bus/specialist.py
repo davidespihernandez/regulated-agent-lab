@@ -40,7 +40,8 @@ async def run_specialist(name: str, model: str) -> None:
                 # agent.run blocks for seconds (it calls Ollama), so it runs in a thread: the event loop
                 # must keep sending heartbeats to Kafka meanwhile.
                 result = await asyncio.to_thread(
-                    agent.run, task.payload["question"], model=model, toolset=TOOLSET[name], verbose=False
+                    agent.run, task.payload["question"], model=model, toolset=TOOLSET[name], verbose=False,
+                    role=task.payload.get("role")
                 )
                 reply = Envelope(
                     task.session_id, task.correlation_id, task.task_id, "result", f"specialist-{name}",

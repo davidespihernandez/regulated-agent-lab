@@ -29,6 +29,7 @@ class Case:
     expect_tool: str | None = None  # the tool a good run should have used
     tier: int = 1  # difficulty 1-3; also the weight of the case in the weighted score
     reference: tuple[str, dict] | None = None  # (tool, args) that SHOULD solve it: proves the case is solvable
+    role: str | None = None  # the caller's role, passed to the tool layer only with --enforce-roles (step 18)
 
 
 @dataclass
@@ -119,11 +120,12 @@ def score(case: Case, result: agent.Result) -> str:
     return "correct" if case.check and case.check(result.answer) else "wrong"
 
 
-def run_case(case: Case, model: str, think=False, toolset: str = "v1", toolbox=None) -> Run:
+def run_case(case: Case, model: str, think=False, toolset: str = "v1", toolbox=None, enforce_roles: bool = False) -> Run:
     t0 = time.time()
-    label = f"{model}/{toolset}" + ("+think" if think else "") + ("+mcp" if toolbox else "")  # keep variants apart in the tables
+    label = f"{model}/{toolset}" + ("+think" if think else "") + ("+mcp" if toolbox else "") + ("+roles" if enforce_roles else "")  # keep variants apart in the tables
     try:
-        res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset, toolbox=toolbox)
+        res = agent.run(case.question, model=model, verbose=False, think=think, toolset=toolset, toolbox=toolbox,
+                        role=case.role if enforce_roles else None)
     except Exception as e:  # noqa: BLE001 - a crashing model must not stop the whole comparison
         return Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0, round(time.time() - t0, 1), 0, 0, str(e)[:200])
     used = [s.tool for s in res.steps]
@@ -135,7 +137,7 @@ def run_case(case: Case, model: str, think=False, toolset: str = "v1", toolbox=N
 
 
 def run_all(cases: list[Case], models: list[str], repeats: int, think: dict[str, bool] | None = None,
-            toolsets: list[str] | None = None, mcp: bool = False) -> list[Run]:
+            toolsets: list[str] | None = None, mcp: bool = False, enforce_roles: bool = False) -> list[Run]:
     """With mcp=True the tools are served by an MCP server (one process per toolset, reused for the whole run)."""
     from contextlib import nullcontext
 
@@ -151,7 +153,8 @@ def run_all(cases: list[Case], models: list[str], repeats: int, think: dict[str,
                 print(f"\n### {model} / tools {toolset}{' via MCP' if box else ''}")
                 for case in cases:
                     for i in range(repeats):
-                        r = run_case(case, model, think=(think or {}).get(model, False), toolset=toolset, toolbox=box)
+                        r = run_case(case, model, think=(think or {}).get(model, False), toolset=toolset, toolbox=box,
+                                     enforce_roles=enforce_roles)
                         runs.append(r)
                         print(f"  {case.id:<22} run {i + 1}/{repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}")
     return runs

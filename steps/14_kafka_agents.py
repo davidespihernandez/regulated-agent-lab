@@ -28,6 +28,7 @@ async def main() -> None:
     q = sub.add_parser("ask")
     q.add_argument("question")
     q.add_argument("--session", default="demo")
+    q.add_argument("--role", default=None, help="the caller's role for the tool layer, e.g. researcher (the program sets it; the user's words do not)")
     args = ap.parse_args()
     await kafka.ensure_topics()
 
@@ -40,7 +41,8 @@ async def main() -> None:
     watcher = asyncio.create_task(tracer.trace(stop, t0))
     await asyncio.sleep(1.5)  # let the tracer join its group and fix its position first
     out = await coordinator.ask(
-        args.question, args.session, llm.DEFAULT_MODEL, emit=lambda s: print(f"+{time.time() - t0:6.1f}s  coordinator: {s}", flush=True)
+        args.question, args.session, llm.DEFAULT_MODEL, emit=lambda s: print(f"+{time.time() - t0:6.1f}s  coordinator: {s}", flush=True),
+        role=args.role,
     )
     await asyncio.sleep(1)
     stop.set()
