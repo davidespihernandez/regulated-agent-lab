@@ -22,9 +22,12 @@ sys.path.insert(0, str(ROOT))
 
 from core import evals, llm  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("cases", ROOT / "industries" / "healthcare-fhir" / "cases.py")
-cases_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cases_mod)
+def load_cases_module(name: str):
+    """name = 'cases' (the step 8 battery) or 'cases_agents' (user-level cases, step 16)."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "industries" / "healthcare-fhir" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def installed_models() -> set[str]:
@@ -39,7 +42,9 @@ def main() -> None:
     ap.add_argument("--tools", default="v1", help="tool sets to compare, e.g. v1,v2 (v2 = fhir_read + lookup_code + clearer errors)")
     ap.add_argument("--think", action="store_true", help="enable the model's reasoning phase")
     ap.add_argument("--mcp", action="store_true", help="get the tools from an MCP server (core/mcp_server.py) instead of in-process")
+    ap.add_argument("--cases", default="cases", help="cases module: cases (default) or cases_agents")
     args = ap.parse_args()
+    cases_mod = load_cases_module(args.cases)
 
     have = installed_models()
     wanted = [m.strip() for m in args.models.split(",")]
@@ -50,7 +55,7 @@ def main() -> None:
         sys.exit("no models to run")
 
     print("== Retrieval (no LLM involved) ==")
-    for query, needle in cases_mod.RETRIEVAL:
+    for query, needle in getattr(cases_mod, "RETRIEVAL", []):
         hit = evals.retrieval_hit(query, needle)
         print(f"  {'HIT ' if hit else 'MISS'}  {query!r} -> a chunk containing {needle!r}")
 

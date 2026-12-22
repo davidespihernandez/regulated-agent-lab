@@ -35,9 +35,12 @@ sys.path.insert(0, str(ROOT))
 from core import evals, llm  # noqa: E402
 from core.bus import coordinator, kafka  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("cases", ROOT / "industries" / "healthcare-fhir" / "cases.py")
-cases_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cases_mod)
+def load_cases_module(name: str):
+    """name = 'cases' (the step 8 battery) or 'cases_agents' (user-level cases, step 16)."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "industries" / "healthcare-fhir" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 SPECIALISTS = ("data", "policy")
 
@@ -88,10 +91,11 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=llm.DEFAULT_MODEL)
     ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--cases", default="cases", help="cases module: cases (default) or cases_agents")
     ap.add_argument("--compare", help="a results JSON from steps/08_evals.py to print side by side")
     args = ap.parse_args()
 
-    cases = cases_mod.build_cases()
+    cases = load_cases_module(args.cases).build_cases()
     print("== Are the cases solvable? (reference solutions through the real tool) ==")
     if not evals.verify_cases(cases):
         sys.exit("some reference solutions fail: fix the cases before blaming the agent")

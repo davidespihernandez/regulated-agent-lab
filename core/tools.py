@@ -288,4 +288,6 @@ TOOLSETS = {
     "v2": (REGISTRY_V2, SCHEMAS_V2),
     "v1-data": (REGISTRY_DATA, SCHEMAS_DATA),
     "policy": (REGISTRY_POLICY, SCHEMAS_POLICY),
+    # One agent with every tool: the single-agent baseline for the bus (step 15).
+    "all": ({**REGISTRY, **REGISTRY_POLICY}, SCHEMAS + SCHEMAS_POLICY),
 }
