@@ -179,6 +179,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 14 | Kafka (Redpanda): a coordinator plus a `data` and a `policy` specialist that only talk through topics: parallel and chained steps, a policy gate, a traced question | [docs/14-kafka-agents.md](docs/14-kafka-agents.md), `steps/14_kafka_agents.py`, `core/bus/`, `core/policies.py`, `industries/healthcare-fhir/policies/` |
 | 15 | The same 22 cases through the bus vs the direct loop: similar accuracy, about 2x the time and calls, and a new failure mode (the planner rewrites the question) | [docs/15-bus-evals.md](docs/15-bus-evals.md), `steps/15_bus_evals.py` |
 | 16 | User-level questions with policy: single agent vs bus. The bus leaked medications to the front desk 3/3 because the planner skipped the policy step | [docs/16-user-level-cases.md](docs/16-user-level-cases.md), `industries/healthcare-fhir/cases_agents.py` |
-| 17 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 17 | A mandatory, code-level policy step before any data is read: closes the front-desk leak (0/3 to 3/3), but costs about 2.5x the time, over-refuses when no role is given, and still shows withheld counts | [docs/17-policy-first.md](docs/17-policy-first.md), `core/bus/coordinator.py` |
+| 18 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.

@@ -82,7 +82,7 @@ changes follow, and neither is a better prompt:
 - **Enforce in the tool layer**, where the data is read. A soft gate that depends on a model's judgement is
   a demo of the idea, not a control.
 
-I have not built or measured either yet.
+The first of these was built in step 17 (see [docs/17-policy-first.md](17-policy-first.md)); the tool-layer enforcement was not.
 
 ## Caveats
 

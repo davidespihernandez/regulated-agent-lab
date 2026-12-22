@@ -77,7 +77,10 @@ async def run_case_via_bus(case: evals.Case, model: str, repeat: int) -> evals.R
         return evals.Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0,
                          round(time.time() - t0, 1), 0, 0, str(e)[:200])
     results = out["results"]
-    answered = any(r["status"] == "answered" for r in results)
+    # With patient-data tasks, the run answered only if a data task did. The policy step (always present since
+    # step 17) answers almost everything ("depends on the role") and must not turn a data abstention into an answer.
+    data = [r for r in results if r["specialist"] == "data"]
+    answered = any(r["status"] == "answered" for r in (data or results))
     fake = SimpleNamespace(status="answered" if answered else "abstained", answer=out["answer"])
     tools = [c.split("(")[0] for r in results for c in r.get("tool_calls", [])]
     return evals.Run(

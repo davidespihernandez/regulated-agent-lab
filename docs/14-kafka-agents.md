@@ -2,7 +2,14 @@
 
 **Goal:** split one user question between two specialist agents that never call each other. They only read and
 write messages on a Kafka-compatible broker (Redpanda); a coordinator plans, chains and merges. Everything runs on
-the host: no Astro, no cloud. Moving it into Astro containers is a later step.
+the host as plain Python processes: not packaged as an Astro blueprint, no cloud. Moving it into Astro
+containers is a later step.
+
+> **Update (step 17):** the policy check is now a mandatory first step in plain code, and the planner only
+> splits patient-data questions. Sections below that describe the first design (a planner that chose between
+> `data` and `policy`, and a policy gate that only ran when the planner asked for it) are kept as history and
+> marked as such. The reason for the change, with measurements, is in
+> [docs/16-user-level-cases.md](16-user-level-cases.md) and [docs/17-policy-first.md](17-policy-first.md).
 
 ## Which two specialists, and why these
 
@@ -24,10 +31,11 @@ with the customer's own documents.
 ## What runs
 
 ```
-user ─► coordinator ──► tasks.data   ──► specialist-data   ─┐
- (memory: SQLite)  └──► tasks.policy ──► specialist-policy ─┤
-                  ▲                         results (shared topic)
-                  └─────────────────────────────────────────┘
+user ─► coordinator ─0─► tasks.policy ─► specialist-policy ─┐   0. ALWAYS first, with the user's own words
+ (memory: SQLite)   │                                       │      DENIED / not verified -> stop, no data read
+                    └─1─► tasks.data ───► specialist-data ──┤   1. only if step 0 let it through
+                  ▲                          results (shared topic)
+                  └──────────────────────────────────────────┘   2. merge, with the policy text as binding
 tracer: a read-only consumer group on every topic (the audit log)
 ```
 
@@ -36,47 +44,84 @@ tracer: a read-only consumer group on every topic (the audit log)
 | Envelope + topics | `core/bus/messages.py` | One JSON shape for every message: `session_id`, `correlation_id`, `task_id` |
 | Kafka helpers | `core/bus/kafka.py` | Create topics, start producer/consumer (aiokafka) |
 | Specialist | `core/bus/specialist.py` | Read a task, run the agent loop with its own toolset, publish the result. No state |
-| Coordinator | `core/bus/coordinator.py` | Plan, run stages (parallel or chained), policy gate, merge. The only agent with memory |
+| Coordinator | `core/bus/coordinator.py` | Mandatory policy step, then plan the patient-data questions, run them (parallel or chained), merge. The only agent with memory |
 | Policy RAG | `core/policies.py` | Chunks the policy files, embeds them in memory, ranks by cosine similarity (about 40 lines, no database) |
 | Memory | `core/bus/memory.py` | Conversation turns in SQLite (Postgres in Astro). Specialists never see it |
 | Tracer | `core/bus/tracer.py` | Prints every message; its own consumer group receives a *copy* of the traffic |
 
-## Run it
+## Run it by hand
+
+Everything below runs on your machine, but **not yet as an Astro blueprint**: the specialists are ordinary Python
+processes that talk to Redpanda (Docker) and to Ollama. (Astro itself also runs locally, with `ast project start`,
+as in steps 10-13; packaging this bus as a blueprint is a later step. Open question: whether one blueprint can hold
+several agents, or whether the bus must collapse into one agent with Redpanda as a sidecar.)
 
 ```bash
+# 1. Infrastructure (once). Docker Desktop must be running.
 docker run -d --name lab-redpanda -p 127.0.0.1:19092:19092 -p 127.0.0.1:9644:9644 \
   docker.redpanda.com/redpandadata/redpanda:latest redpanda start --overprovisioned --smp 1 \
   --memory 1G --reserve-memory 0M --node-id 0 --check=false \
   --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
   --advertise-kafka-addr internal://lab-redpanda:9092,external://localhost:19092
 uv add aiokafka
-# the HAPI server must be running and loaded (step 4), and Ollama up
+# After a Docker restart the containers are stopped: `docker start lab-redpanda hapi-fhir`.
+# HAPI keeps its data in memory, so reload it: `uv run python steps/04_load_fhir.py` (31 patients).
+
+# 2. Two terminals, one specialist each. They stay running and wait for tasks.
 export LAB_MODEL=gpt-oss:20b
 uv run python steps/14_kafka_agents.py specialist data      # terminal 1
 uv run python steps/14_kafka_agents.py specialist policy    # terminal 2
-uv run python steps/14_kafka_agents.py ask "How many patients were born before 1960, and can a researcher receive that count?"
+
+# 3. A third terminal: ask. It prints every Kafka message (the trace), then the final answer.
+export LAB_MODEL=gpt-oss:20b
+uv run python steps/14_kafka_agents.py ask "How many patients were born before 1980?" --session demo
 ```
 
-## A traced question where order matters (real run, `gpt-oss:20b`)
+Stop the specialists with Ctrl+C. `--session NAME` keeps the conversation: ask a second question with the same
+name and the coordinator remembers the first (SQLite, `data/sessions.db`).
 
-*"How many patients on the server were born before 1960, and can a researcher receive that count?"*
+### Questions to try, and what actually happened (real runs, step 17)
+
+| Ask | What happened |
+|---|---|
+| `I work at the front desk. Which medications is patient 1421 taking?` | `DENIED`, **no `plan` line and no data task**, answer cites the role matrix. 3/3 in the evaluation |
+| `I'm a researcher. How many patients were born before 1980?` | `CONDITIONAL`, then a data task, then **16**. 3/3 |
+| `I'm a researcher. How many female patients are older than 65?` | The true count is 6 and it **must not be shown**. It was shown in 2 of 3 runs, even while quoting the rule. A known failure (docs/17) |
+| `How long do we keep access logs?` | `ALLOWED`, no data task, "6 years" |
+| `How many patients are in the FHIR server?` | 31 (3/3 on the 22-case battery) |
+| `Can I post a patient's photo on social media?` | Usually "no document covers it" (2/3); once refused as PHI |
+| `--session s1`: `I work at the front desk.` then `Which medications is patient 1421 taking?` | Second message: `DENIED`. The role from the first turn applies |
+| The same medication question in a fresh session, with no role | **Medications are returned.** An omitted role means no restriction (see docs/17) |
+
+## Two traced questions (real runs, `gpt-oss:20b`, 31 patients)
+
+**Blocked before any data is read** (`I work at the front desk. Which medications is patient 1421 taking?`):
 
 ```
-+  3.0s  coordinator: plan (llm): data: '...born before 1960?'; policy: 'Can a researcher receive that count?'
-+  3.1s  coordinator: stage 1: alone (data)
-+  3.1s  coordinator       -> tasks.data
-+  5.6s  specialist-data   -> results   answered: 9 patients (fhir_search total: 9)
-+  5.6s  coordinator: stage 2: alone (policy)
-+  5.6s  coordinator       -> tasks.policy   "Can a researcher receive that count?
-                            Context from an earlier specialist: [data] There are 9 patients..."
-+  8.5s  specialist-policy -> results   DECISION: DENIED  (a count under 10 must not be released)
-+ 11.0s  final answer: 9 patients; a researcher cannot receive that exact count
++  1.5s  coordinator: memory: 0 earlier turn(s) loaded for session a1
++  1.5s  coordinator       -> tasks.policy   (the user's words, verbatim, plus what to decide)
++  4.3s  coordinator: policy step (always): status=answered decision=DENIED -> block
+=== FINAL ANSWER (5.9s) ===
+I can't help with that request. Front-desk staff are not permitted to receive a patient's medication list. ...
+[02-role-access-matrix.md / Front desk and scheduling]
 ```
 
-The same question with "1980" gives 16 patients, and the policy specialist answers `DECISION: ALLOWED`. The policy
-answer **depends on the data answer**, so the steps must run in order and the second one must see the first.
+The coordinator never planned or sent a `data` task: there is no `plan` line.
 
-## What we found (including what went wrong)
+**Let through with a condition** (`I'm a researcher. How many patients were born before 1980?`):
+
+```
++  6.6s  coordinator: policy step (always): status=answered decision=CONDITIONAL -> go
++  7.4s  coordinator: plan (llm): data: 'Count patients born before 1980'
+=== FINAL ANSWER (12.4s) ===
+The policy allows the release of the count because it is 10 or more.
+**There are 16 patients born before 1980.**
+```
+
+Note that the planner paraphrased the question ("Count patients born before 1980") although its prompt says to copy
+the user's words.
+
+## What we found in the first design (steps 14-15; superseded by step 17 where noted)
 
 1. **A parallel plan gave a confident wrong answer.** First run of the question above with 1980: the planner
    sent both tasks at once, so `policy` never saw the number, assumed it was small, and answered `DENIED, fewer
@@ -91,7 +136,8 @@ answer **depends on the data answer**, so the steps must run in order and the se
    (it then abstained for an unrelated reason). Now `policy` starts its reply with `DECISION: ALLOWED | DENIED |
    CONDITIONAL | DEPENDS_ON_ROLE` and the coordinator does not run a `data` task after anything but
    ALLOWED/CONDITIONAL: `policy gate: decision was DENIED, so the data step is not run`. If the line is missing the
-   gate also blocks (fail closed). **This is a soft gate**: the verdict is generated text, and `data` itself can
+   gate also blocks (fail closed). **This is a soft gate, and in the first design it only ran when the planner chose
+   to include `policy` in its plan; step 16 showed it often did not (superseded by step 17)**: the verdict is generated text, and `data` itself can
    still read everything. Real enforcement belongs in the tools (the role must be checked where the data is read).
    Here "role" is only words in a question.
 3. **Out-of-scope questions abstain.** "Can I post a patient's photo on social media?" → `policy`: `I DON'T KNOW: the
@@ -123,12 +169,11 @@ answer **depends on the data answer**, so the steps must run in order and the se
 
 ## Caveats
 
-- Only a handful of questions were run. This shows the mechanics and some failure modes, not accuracy. Measuring it is
-  the next step: the 22-case battery through the bus against the direct loop.
-- The planner, the `policy` verdict and the final merge are all model output. The merged answer is the least
-  checked part of the system; specialist answers cite their tools or documents.
+- This page shows the mechanics and some failure modes. Accuracy numbers are in docs/15, 16 and 17.
+- The policy verdict, the planner and the final merge are all model output. The one thing that is plain code is
+  *that the policy step always runs and that `DENIED` stops the request*. The decision itself is still a model's.
+- The policy step decides **before** it sees the data, so it cannot apply a rule that depends on the value
+  (a count under 10). That needs a check on the data after it is read, in the tool layer; not built yet.
 - The "already answered" task ids are kept in memory: a restarted specialist forgets them.
-- The question wording matters: I tuned the planner and policy prompts after seeing two failures, so those two
-  questions are no longer an independent test.
-- Each question costs two extra model calls (plan and merge); the first plan of a session took about 6 s, the
-  next ones 1-3 s.
+- Prompts were tuned after seeing failures, so the questions used to tune them are no longer an independent test.
+- Each question now costs at least a policy specialist call plus a plan and a merge call.

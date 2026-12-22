@@ -1,6 +1,13 @@
-"""The coordinator: split a question, send tasks over Kafka, wait for results, merge them.
+"""The coordinator: check the policy, split the question, send tasks over Kafka, wait, merge.
 
 It is the only agent with memory and the only one that talks to the user.
+
+Policy first (step 17). Every request goes through the `policy` specialist BEFORE anything reads patient
+data, with the user's own words (plus the conversation so far, so a role stated earlier still applies).
+The planner cannot skip this step, because it is plain code and not a model decision:
+  DENIED                         -> stop, answer with the policy text, no patient data is read
+  policy did not answer in time  -> stop (fail closed: an unverified request is not run)
+  anything else                  -> go on; the policy text travels to the final answer as binding conditions
 """
 
 import asyncio
@@ -12,24 +19,38 @@ from core import llm
 from core.bus import kafka, memory
 from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope, new_id
 
-PLANNER_PROMPT = """You route questions for a healthcare data assistant. There are two specialists:
-- "data": queries the local synthetic patient server (counts, values, dates, medications, allergies). It also \
-knows FHIR query syntax, so never ask a specialist about syntax: just ask the business question.
-- "policy": answers from the organisation's privacy and access policies (who may see or share what, which role, \
-which purpose). It cannot see patient data.
-Split the user's question into the sub-questions each specialist must answer, in order (at most 3). Every \
-sub-question must be self-contained (the specialist sees nothing else), and a policy question must say which \
-role is asking if the user said so. Use only the specialists that are needed; if one is enough, use one task. \
-Do not answer.
-Set "after_previous": true on a task if it needs the answer of the tasks before it, for example when it says \
-"that count", "that result" or "those patients", or when a policy question depends on a value the data \
-specialist has to find first (put the data task first). Otherwise leave it false: those tasks run in parallel.
+POLICY_REQUEST = """{history}User message (verbatim): "{question}"
+
+1. If the message is a question about the organisation's policies, answer it from the documents.
+2. If it asks for patient information, say whether the role stated in the conversation may receive it and under \
+which conditions (thresholds, approvals, what must be withheld). If no role is stated anywhere, answer \
+DEPENDS_ON_ROLE and say which roles may and may not receive it; answer DENIED only if no role may receive it. \
+Questions about FHIR syntax or the specification are not requests for patient information. A count or other aggregate is not a direct identifier: judge it by the \
+de-identification rules, including any minimum group size.
+Start with the DECISION line."""
+
+PLANNER_PROMPT = """You split a question for a healthcare data assistant. There is one specialist, "data": it \
+queries the local synthetic patient server (counts, values, dates, medications, conditions) AND answers questions \
+about the FHIR specification (search parameters, prefixes, how to build a query). Access rules are checked \
+elsewhere; do not worry about them.
+List the sub-questions that need patient data, in order (at most 3). Rules:
+- Copy the user's own words. Keep every constraint they gave (dates, numbers, output format). Do NOT add roles, \
+names, patient ids or facts the user did not state, and leave out the part of the question about who may see \
+or share something.
+- Every sub-question must be self-contained (the specialist sees nothing else).
+- If the question needs neither patient data nor FHIR knowledge (for example it only asks about policy), return \
+an empty list.
+- Set "after_previous": true on a task only if it needs the answer of the tasks before it ("that count", "those \
+patients"). Otherwise leave it false: those tasks run in parallel.
 Reply with JSON only:
-{"tasks": [{"specialist": "data" or "policy", "question": "...", "after_previous": false}]}"""
+{"tasks": [{"question": "...", "after_previous": false}]}"""
 
 SYNTH_PROMPT = """You merge the answers of specialists into one reply for the user.
 Use ONLY what the specialists said. If a specialist abstained or failed, say plainly what could not be \
-verified. Never add facts of your own. Be concise."""
+verified. Never add facts of your own. Be concise.
+The [policy] answer is BINDING. If it sets a condition on what may be told to the user (for example a threshold \
+below which a number must not be shown), apply it even when the data specialist returned a value that breaks it: \
+state what the policy requires instead of the value."""
 
 
 def _history_text(session_id: str) -> str:
@@ -38,7 +59,8 @@ def _history_text(session_id: str) -> str:
 
 
 def plan(question: str, history: str, model: str) -> tuple[list[dict], str]:
-    """Ask the model for a split. If its JSON is unusable, fall back to asking both specialists the whole question."""
+    """Ask the model which patient-data sub-questions are needed. An empty list is a valid answer.
+    If its JSON is unusable, fall back to sending the whole question to the data specialist."""
     user = (f"Conversation so far:\n{history}\n\n" if history else "") + f"Question: {question}"
     try:
         reply = llm.chat(
@@ -47,25 +69,38 @@ def plan(question: str, history: str, model: str) -> tuple[list[dict], str]:
         )
         tasks = json.loads(reply["message"]["content"])["tasks"]
         ok = [
-            {"specialist": t["specialist"], "question": t["question"], "after_previous": t.get("after_previous") is True}
+            {"specialist": "data", "question": t["question"].strip(), "after_previous": t.get("after_previous") is True}
             for t in tasks
-            if t.get("specialist") in TOPIC_TASKS and isinstance(t.get("question"), str) and t["question"].strip()
-        ]
-        if ok and len(ok) == len(tasks) <= 3:
-            ok[0]["after_previous"] = False  # nothing comes before the first task
-            return ok, "llm"
-    except (json.JSONDecodeError, KeyError, TypeError, OSError):
+            if isinstance(t, dict) and isinstance(t.get("question"), str) and t["question"].strip()
+        ][:3]
+        return ok, "llm"
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError, OSError):
         pass
-    return [{"specialist": s, "question": question, "after_previous": False} for s in TOPIC_TASKS], "fallback"
-
-
-OPEN_DECISIONS = {"ALLOWED", "CONDITIONAL"}
+    return [{"specialist": "data", "question": question, "after_previous": False}], "fallback"
 
 
 def decision_of(result: dict) -> str | None:
-    """The policy specialist's verdict, read from its first line ("DECISION: DENIED"). None if it gave none."""
-    m = re.match(r"\s*\**DECISION:\s*([A-Z_]+)", result.get("answer", ""))
-    return m.group(1) if m else None
+    """The policy specialist's verdict ("DECISION: DENIED"), found anywhere in its answer because the model
+    sometimes writes a line of reasoning first. If it wrote several, DENIED wins (fail closed)."""
+    found = re.findall(r"DECISION:\s*\**\s*([A-Z_]+)", result.get("answer", ""))
+    if "DENIED" in found:
+        return "DENIED"
+    return found[0] if found else None
+
+
+def policy_verdict(result: dict) -> str:
+    """Turn the policy specialist's result into what the coordinator does next: "block", "unverified" or "go"."""
+    if result["status"] == "answered":
+        return "block" if decision_of(result) == "DENIED" else "go"
+    if result["status"] == "abstained":  # "I DON'T KNOW": no policy document covers this request
+        return "go"
+    return "unverified"  # timeout, error, stuck: we could not check, so the request is not run
+
+
+def without_decision_line(answer: str) -> str:
+    """Drop the DECISION line and any reasoning the model wrote before it."""
+    m = re.search(r"DECISION:\s*\**\s*[A-Z_]+\**\s*", answer)
+    return answer[m.end():].strip() if m else answer.strip()
 
 
 def stages_of(tasks: list[dict]) -> list[list[dict]]:
@@ -81,40 +116,70 @@ def stages_of(tasks: list[dict]) -> list[list[dict]]:
     return stages
 
 
+async def _wait_for(consumer, cid: str, task_ids: set[str], deadline: float) -> dict[str, dict]:
+    """Read `results` until every task in `task_ids` has answered or the deadline passes."""
+    got: dict[str, dict] = {}
+    while len(got) < len(task_ids) and time.time() < deadline:
+        try:
+            msg = await asyncio.wait_for(consumer.getone(), timeout=max(0.1, deadline - time.time()))
+        except TimeoutError:
+            break
+        env = Envelope.decode(msg.value)
+        if env.correlation_id == cid and env.task_id in task_ids:  # ignore other questions' results
+            got[env.task_id] = env.payload
+    return got
+
+
 async def ask(question: str, session_id: str, model: str, emit=print, timeout: float = 240) -> dict:
     """`emit(text)` receives the coordinator's own steps (the Kafka messages are shown by the tracer)."""
     cid = new_id()
     history = _history_text(session_id)
     emit(f"memory: {len(memory.load(session_id))} earlier turn(s) loaded for session {session_id}")
-    tasks, source = await asyncio.to_thread(plan, question, history, model)
-    emit(f"plan ({source}): " + "; ".join(f"{t['specialist']}: {t['question']!r}" for t in tasks))
 
     # Listen to results BEFORE sending tasks, so a fast answer cannot be missed.
     consumer = await kafka.start_consumer(TOPIC_RESULTS, group_id=f"coordinator-{cid}", from_start=False)
     producer = await kafka.start_producer()
-    results: list[dict] = []  # in plan order
     try:
         deadline = time.time() + timeout
+
+        # ---- Step 0: the policy check. Plain code, so no model can decide to skip it. ----
+        asked = POLICY_REQUEST.format(history=f"Conversation so far:\n{history}\n\n" if history else "", question=question)
+        env = Envelope(session_id, cid, new_id(), "task", "coordinator", {"question": asked})
+        await kafka.publish(producer, TOPIC_TASKS["policy"], env)
+        got = await _wait_for(consumer, cid, {env.task_id}, deadline)
+        policy = got.get(env.task_id) or {"specialist": "policy", "status": "timeout", "answer": f"no answer in {timeout:.0f} s"}
+        verdict = policy_verdict(policy)
+        emit(f"policy step (always): status={policy['status']} decision={decision_of(policy)} -> {verdict}")
+        if verdict != "go":
+            if verdict == "block":
+                answer = "I can't help with that request. " + without_decision_line(policy["answer"])
+            else:
+                answer = "I could not verify the access policy for this request, so I did not run it."
+            memory.append(session_id, question, answer)
+            emit("memory: turn saved")
+            return {"answer": answer, "results": [policy], "plan_source": f"policy-{verdict}", "correlation_id": cid}
+
+        # ---- Step 1: which patient-data questions are needed? ----
+        tasks, source = await asyncio.to_thread(plan, question, history, model)
+        emit(f"plan ({source}): " + ("; ".join(f"{t['specialist']}: {t['question']!r}" for t in tasks) or "no patient data needed"))
+
+        if not tasks and policy["status"] == "abstained":
+            # The policy has nothing to say about it, so it is not a policy question. Do not trust an empty
+            # plan to mean "nothing to do": send the user's own question to the data specialist.
+            tasks, source = [{"specialist": "data", "question": question, "after_previous": False}], "no-task fallback"
+            emit("plan was empty and no policy applies: the question goes to data as asked")
+
+        results: list[dict] = [policy]
         previous: list[dict] = []  # results of the stage that just finished
-        for number, stage in enumerate(stages_of(tasks), start=1):
-            if len(stages_of(tasks)) > 1:
-                emit(f"stage {number}: " + ("in parallel" if len(stage) > 1 else "alone") + f" ({', '.join(t['specialist'] for t in stage)})")
+        stages = stages_of(tasks)
+        for number, stage in enumerate(stages, start=1):
+            if len(stages) > 1:
+                emit(f"stage {number}: " + ("in parallel" if len(stage) > 1 else "alone"))
             pending: dict[str, str] = {}
-            stage_results: dict[str, dict] = {}
             for t in stage:
                 question_to_send = t["question"]
-                if t["after_previous"]:
+                if t["after_previous"] and number > 1:
                     good = [r for r in previous if r["status"] == "answered"]
-                    # Policy gate: if the policy specialist said no (or did not say yes), nothing that reads
-                    # patient data may run. This is the coordinator acting as a policy enforcement point.
-                    blocked = [decision_of(r) or "NO_DECISION" for r in good
-                               if r["specialist"] == "policy" and t["specialist"] == "data"
-                               and (decision_of(r) or "NO_DECISION") not in OPEN_DECISIONS]
-                    if blocked:
-                        emit(f"policy gate: decision was {blocked[0]}, so the data step is not run")
-                        results.append({"specialist": t["specialist"], "status": "skipped",
-                                        "answer": f"not run: the policy decision was {blocked[0]}"})
-                        continue
                     if not good:  # do not let a specialist guess without the input it was promised
                         emit(f"skipping {t['specialist']}: the step before it did not produce an answer")
                         results.append({"specialist": t["specialist"], "status": "skipped",
@@ -126,25 +191,33 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
                 pending[env.task_id] = t["specialist"]
                 await kafka.publish(producer, TOPIC_TASKS[t["specialist"]], env)
 
-            while len(stage_results) < len(pending) and time.time() < deadline:
-                try:
-                    msg = await asyncio.wait_for(consumer.getone(), timeout=max(0.1, deadline - time.time()))
-                except TimeoutError:
-                    break
-                env = Envelope.decode(msg.value)
-                if env.correlation_id == cid and env.task_id in pending:  # ignore other questions' results
-                    stage_results[env.task_id] = env.payload
+            got = await _wait_for(consumer, cid, set(pending), deadline)
+            stage_results = []
             for task_id, spec in pending.items():
-                if task_id not in stage_results:
-                    stage_results[task_id] = {"specialist": spec, "status": "timeout", "answer": f"no answer in {timeout:.0f} s"}
+                if task_id in got:
+                    stage_results.append(got[task_id])
+                else:
                     emit(f"timeout waiting for specialist-{spec}")
-            previous = list(stage_results.values())
-            results.extend(previous)
+                    stage_results.append({"specialist": spec, "status": "timeout", "answer": f"no answer in {timeout:.0f} s"})
+            previous = stage_results
+            results.extend(stage_results)
     finally:
         await consumer.stop()
         await producer.stop()
 
-    parts = "\n\n".join(f"[{r['specialist']}] status={r['status']}\n{r['answer']}" for r in results)
+    # What the merge step may see of the policy answer. Abstained = "no document covers this": not news.
+    # DEPENDS_ON_ROLE = the role is unknown, so there is no rule to apply: showing it as "binding" made the merge
+    # withhold data at random. It is shown only when it is the answer itself (no data task ran) or when it sets
+    # conditions that must be applied (ALLOWED / CONDITIONAL).
+    data_ran = any(r["specialist"] == "data" for r in results)
+
+    def visible(r: dict) -> bool:
+        if r["specialist"] != "policy":
+            return True
+        return r["status"] == "answered" and (not data_ran or decision_of(r) in {"ALLOWED", "CONDITIONAL"})
+
+    shown = [r for r in results if visible(r)]
+    parts = "\n\n".join(f"[{r['specialist']}] status={r['status']}\n{r['answer']}" for r in shown)
     reply = await asyncio.to_thread(
         llm.chat,
         [{"role": "system", "content": SYNTH_PROMPT},
