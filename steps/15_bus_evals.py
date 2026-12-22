@@ -1,0 +1,125 @@
+"""Step 15: the same 22 eval cases, but through the Kafka coordinator instead of the direct agent loop.
+
+Question this answers: does putting a bus (coordinator + specialists) between the user and the tools cost
+accuracy, or only time?
+
+Prerequisites: Redpanda running (docs/14-kafka-agents.md), HAPI loaded with the 31 patients, Ollama running.
+
+Usage (repo root):
+    uv run python steps/15_bus_evals.py --repeats 3
+    uv run python steps/15_bus_evals.py --repeats 3 --compare data/results/evals-<timestamp>.json
+
+The script starts the two specialists itself (as child processes) and stops them when it finishes.
+
+How a bus run is scored (so the comparison with the direct loop is fair):
+  * The final answer is LLM-written, so it carries no machine-readable status. We use an objective signal
+    instead: if NO specialist returned status "answered" (all abstained, were skipped or timed out), the run
+    counts as "abstained". Otherwise the final text is checked with the same checker as the direct loop.
+  * Token counts are not collected through the bus, so the token column shows 0 for bus rows.
+"""
+
+import argparse
+import asyncio
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core import evals, llm  # noqa: E402
+from core.bus import coordinator, kafka  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("cases", ROOT / "industries" / "healthcare-fhir" / "cases.py")
+cases_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cases_mod)
+
+SPECIALISTS = ("data", "policy")
+
+
+def start_specialists(model: str, log_path: Path) -> list[subprocess.Popen]:
+    """Start one process per specialist. They read tasks from Kafka from the beginning, so it does not
+    matter that the first question may be sent before they have finished loading."""
+    log = open(log_path, "w")  # noqa: SIM115 - kept open for the children's lifetime
+    env = {**os.environ, "LAB_MODEL": model}
+    return [
+        subprocess.Popen([sys.executable, "-u", str(ROOT / "steps" / "14_kafka_agents.py"), "specialist", name],
+                         stdout=log, stderr=subprocess.STDOUT, env=env, cwd=ROOT)
+        for name in SPECIALISTS
+    ]
+
+
+def stop(procs: list[subprocess.Popen]) -> None:
+    for p in procs:
+        p.terminate()
+    for p in procs:
+        try:
+            p.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
+
+async def run_case_via_bus(case: evals.Case, model: str, repeat: int) -> evals.Run:
+    t0 = time.time()
+    label = f"{model}/bus"
+    try:
+        out = await coordinator.ask(case.question, session_id=f"eval-{case.id}-{repeat}-{int(t0)}",
+                                    model=model, emit=lambda *_: None)
+    except Exception as e:  # noqa: BLE001 - one broken run must not stop the comparison
+        return evals.Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0,
+                         round(time.time() - t0, 1), 0, 0, str(e)[:200])
+    results = out["results"]
+    answered = any(r["status"] == "answered" for r in results)
+    fake = SimpleNamespace(status="answered" if answered else "abstained", answer=out["answer"])
+    tools = [c.split("(")[0] for r in results for c in r.get("tool_calls", [])]
+    return evals.Run(
+        label, case.id, case.kind, case.tier, evals.score(case, fake), fake.status, out["answer"][:2000], tools,
+        (case.expect_tool in tools) if case.expect_tool else None,
+        sum(r.get("model_calls", 0) for r in results), round(time.time() - t0, 1), 0, 0,
+    )
+
+
+async def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=llm.DEFAULT_MODEL)
+    ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--compare", help="a results JSON from steps/08_evals.py to print side by side")
+    args = ap.parse_args()
+
+    cases = cases_mod.build_cases()
+    print("== Are the cases solvable? (reference solutions through the real tool) ==")
+    if not evals.verify_cases(cases):
+        sys.exit("some reference solutions fail: fix the cases before blaming the agent")
+
+    await kafka.ensure_topics()
+    out_dir = ROOT / "data" / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    procs = start_specialists(args.model, out_dir / f"bus-specialists-{stamp}.log")
+    runs: list[evals.Run] = []
+    try:
+        print(f"\n### {args.model} through the bus: {len(cases)} cases x {args.repeats} repeats")
+        for case in cases:
+            for i in range(args.repeats):
+                r = await run_case_via_bus(case, args.model, i)
+                runs.append(r)
+                print(f"  {case.id:<22} run {i + 1}/{args.repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}", flush=True)
+    finally:
+        stop(procs)
+
+    path = out_dir / f"bus-evals-{stamp}.json"
+    evals.save(runs, str(path))
+    all_runs = list(runs)
+    if args.compare:
+        all_runs += [evals.Run(**d) for d in json.loads(Path(args.compare).read_text())]
+    print("\n" + evals.summarize(all_runs))
+    print(f"\nsaved {path.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
