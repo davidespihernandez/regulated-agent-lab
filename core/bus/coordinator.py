@@ -122,9 +122,9 @@ def stages_of(tasks: list[dict]) -> list[list[dict]]:
 async def _wait_for(consumer, cid: str, task_ids: set[str], deadline: float) -> dict[str, dict]:
     """Read `results` until every task in `task_ids` has answered or the deadline passes."""
     got: dict[str, dict] = {}
-    while len(got) < len(task_ids) and time.time() < deadline:
+    while len(got) < len(task_ids) and time.monotonic() < deadline:
         try:
-            msg = await asyncio.wait_for(consumer.getone(), timeout=max(0.1, deadline - time.time()))
+            msg = await asyncio.wait_for(consumer.getone(), timeout=max(0.1, deadline - time.monotonic()))
         except TimeoutError:
             break
         env = Envelope.decode(msg.value)
@@ -147,7 +147,7 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
         return {"answer": f"Which role are you acting as? One of: {', '.join(roles.ROLES)}.", "results": [],
                 "plan_source": "role-required", "correlation_id": None}
     cid = new_id()
-    started = time.time()
+    started = time.monotonic()
     deadline = started + timeout  # one budget for the whole question: Kafka waits AND model calls
     history = _history_text(session_id)
     emit(f"memory: {len(memory.load(session_id))} earlier turn(s) loaded for session {session_id}")
@@ -175,7 +175,7 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
             return {"answer": answer, "results": [policy], "plan_source": f"policy-{verdict}", "correlation_id": cid}
 
         # ---- Step 1: which patient-data questions are needed? ----
-        tasks, source = await asyncio.to_thread(plan, question, history, model, max(10.0, deadline - time.time()))
+        tasks, source = await asyncio.to_thread(plan, question, history, model, max(10.0, deadline - time.monotonic()))
         emit(f"plan ({source}): " + ("; ".join(f"{t['specialist']}: {t['question']!r}" for t in tasks) or "no patient data needed"))
 
         if not tasks and policy["status"] == "abstained":
@@ -239,7 +239,7 @@ async def ask(question: str, session_id: str, model: str, emit=print, timeout: f
             llm.chat,
             [{"role": "system", "content": SYNTH_PROMPT},
              {"role": "user", "content": f"Question: {question}\n\nSpecialist answers:\n{parts}"}],
-            model=model, temperature=0, num_ctx=8192, timeout=max(MERGE_MIN_SECONDS, deadline - time.time()),
+            model=model, temperature=0, num_ctx=8192, timeout=max(MERGE_MIN_SECONDS, deadline - time.monotonic()),
         )
     except OSError as e:  # includes TimeoutError: say so, keep the evidence, and do not save a turn that never happened
         emit(f"merge step failed: {type(e).__name__}")

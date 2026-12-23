@@ -6,6 +6,7 @@ safe to run two copies of it, or to restart it.
 
 import asyncio
 import json
+import os
 import re
 import time
 
@@ -15,7 +16,9 @@ from core.bus.messages import TOPIC_RESULTS, TOPIC_TASKS, Envelope
 
 # What each specialist is allowed to use. `data` also gets the FHIR spec search: the spec is a tool it uses
 # to build correct queries, not a separate agent (a user never asks "which parameter filters by date").
-TOOLSET = {"data": "v1", "policy": "policy"}
+# LAB_DATA_TOOLSET lets a deployment drop the spec search (v1-data = fhir_search only), e.g. when the specialist cannot
+# reach the vector store (step 24). The default is unchanged.
+TOOLSET = {"data": os.environ.get("LAB_DATA_TOOLSET", "v1"), "policy": "policy"}
 
 
 def clean(answer: str) -> str:

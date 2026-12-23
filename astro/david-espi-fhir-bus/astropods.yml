@@ -1,0 +1,114 @@
+# yaml-language-server: $schema=https://astropods.com/schema/package.json
+# The multi-agent bus (steps 14-21) as ONE Astro blueprint.
+#
+#   agent                 the COORDINATOR (the only thing a user talks to)
+#   knowledge.buskafka    Redpanda, the message bus
+#   knowledge.busdata     specialist `data`   (FHIR queries + spec search)   a long-running worker, not a store
+#   knowledge.buspolicy   specialist `policy` (RAG over the policy documents) a long-running worker, not a store
+#   knowledge.fhir        HAPI FHIR server, filled by the `fhir_load` job
+#
+# A blueprint holds exactly one `agent`, so the specialists are declared as custom containers under `knowledge`.
+# That is a stretch of the word: see docs/24-bus-in-astro.md.
+spec: blueprint/v1
+name: david-espi-fhir-bus
+
+agent:
+  build:
+    context: ../..
+    dockerfile: astro/david-espi-fhir-bus/Dockerfile.agent
+  interfaces:
+    messaging: true
+    frontend: false
+  inputs:
+    - name: OLLAMA_URL
+      datatype: string
+      default: http://host.docker.internal:11434
+      description: Ollama on the Mac, seen from inside a container.
+    - name: LAB_MODEL
+      datatype: string
+      default: gpt-oss:20b
+      description: Model for the coordinator (planning and the final merge). Each specialist has its own LAB_MODEL input.
+    - name: KAFKA_BOOTSTRAP
+      datatype: string
+      default: knowledge-buskafka:9092
+      description: Where Redpanda is, as seen from another container of this blueprint.
+    - name: AGENT_ROLE
+      datatype: string
+      default: clinician
+      description: >-
+        The role every request is judged for (clinician, front_desk, billing, researcher, privacy_office).
+        In a real system this comes from the authenticated user. Empty means NO restriction.
+    - name: DEMO_ROLE_PREFIX
+      datatype: string
+      default: "1"
+      description: >-
+        LOCAL DEMO ONLY, NOT SECURE. When 1, a message that starts with "as front_desk: ..." overrides AGENT_ROLE, so
+        you can try each role from one chat. It lets the CALLER choose the role, which is exactly what step 19
+        removed. Set it to 0 for anything that is not a demo on your own laptop.
+
+knowledge:
+  # No Postgres/pgvector here (step 24): Astro injects POSTGRES_* only into the agent, not into custom containers,
+  # so the `data` specialist could not reach a vector store without a hand-made secret. It uses fhir_search only.
+  # Same key as the single-agent project (steps 10-13): both publish port 8080, so run only one at a time.
+  fhir:
+    container:
+      image: hapiproject/hapi:latest
+      port: 8080
+  buskafka:
+    container:
+      build:
+        context: .
+        dockerfile: Dockerfile.bus
+      port: 9092
+  busdata:
+    container:
+      build:
+        context: ../..
+        dockerfile: astro/david-espi-fhir-bus/Dockerfile.specialist
+        args:
+          SPECIALIST: data
+    inputs: &specialist_inputs
+      - name: OLLAMA_URL
+        datatype: string
+        default: http://host.docker.internal:11434
+        description: Ollama on the Mac, seen from inside a container.
+      - name: LAB_MODEL
+        datatype: string
+        default: gpt-oss:20b
+        description: Model this specialist runs.
+      - name: KAFKA_BOOTSTRAP
+        datatype: string
+        default: knowledge-buskafka:9092
+        description: Where Redpanda is.
+      - name: FHIR_URL
+        datatype: string
+        default: http://knowledge-fhir:8080/fhir
+        description: The FHIR server the data specialist queries.
+      - name: LAB_DATA_TOOLSET
+        datatype: string
+        default: v1-data
+        description: Tools of the data specialist. v1-data = fhir_search only (no spec search); v1 also needs a vector store.
+  buspolicy:
+    container:
+      build:
+        context: ../..
+        dockerfile: astro/david-espi-fhir-bus/Dockerfile.specialist
+        args:
+          SPECIALIST: policy
+    inputs: *specialist_inputs
+
+# Reused from the single-agent project: same Dockerfile, nothing copied.
+ingestion:
+  fhir_load:
+    container:
+      build:
+        context: ../..
+        dockerfile: astro/david-espi-fhir-agent/ingestion/Dockerfile.fhir
+    trigger:
+      type: startup
+
+# Local development only: without this block the messaging sidecar does not start and `ast chat` has nothing to talk to.
+dev:
+  interfaces:
+    messaging:
+      adapters: [web]

@@ -10,6 +10,7 @@ industries/*
 !industries/healthcare-fhir
 industries/healthcare-fhir/*
 !industries/healthcare-fhir/sample
+!industries/healthcare-fhir/policies
 **/__pycache__/
 *.pyc
 .env

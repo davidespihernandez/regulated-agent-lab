@@ -1,0 +1,12 @@
+# Build context is the repository root (see astropods.yml).
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1
+COPY astro/david-espi-fhir-bus/requirements.agent.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+RUN adduser --disabled-password --uid 1000 agent && mkdir -p /app/data && chown agent /app/data
+COPY core/ ./core/
+COPY astro/david-espi-fhir-bus/agent/ ./agent/
+USER agent
+# The coordinator keeps its conversation memory in SQLite under /app/data. It is NOT persistent: a restart loses it.
+CMD ["python", "-m", "agent.main"]
