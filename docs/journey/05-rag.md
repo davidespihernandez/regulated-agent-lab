@@ -3,7 +3,7 @@
 Goal: give the model the right pages of the FHIR specification at question time, instead of trusting
 what it remembers from training.
 
-Code: [`core/rag.py`](../core/rag.py) and three scripts in [`steps/`](../steps):
+Code: [`core/rag.py`](../../core/rag.py) and three scripts in [`steps/`](../../steps):
 `05a_download_spec.py`, `05b_build_index.py`, `05c_ask.py`.
 
 ## Why RAG

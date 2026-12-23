@@ -3,8 +3,8 @@
 Goal: have a **real FHIR API** running on the laptop, filled with realistic but fake patients, so the
 agent has something to query and we can check its answers against the truth.
 
-Code: [`core/fhir.py`](../core/fhir.py) (tiny FHIR client) and
-[`steps/04_load_fhir.py`](../steps/04_load_fhir.py) (loader + exploration).
+Code: [`core/fhir.py`](../../core/fhir.py) (tiny FHIR client) and
+[`steps/04_load_fhir.py`](../../steps/04_load_fhir.py) (loader + exploration).
 
 ## FHIR in five minutes
 

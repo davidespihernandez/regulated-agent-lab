@@ -3,7 +3,7 @@
 One card per model we ran through the healthcare FHIR agent (22 questions, `v1` tools, temperature 0,
 Apple M5 Pro 48 GB, Ollama, 4-bit-class quantisation). Scores come from the table in the
 [README](../README.md#results-at-a-glance-which-local-model-works-best); problems come from reading raw
-answers (see [08-evals.md](08-evals.md)). **Weighted** counts harder questions more; **WRONG** is a
+answers (see [08-evals.md](journey/08-evals.md)). **Weighted** counts harder questions more; **WRONG** is a
 confident incorrect answer, the failure that matters in regulated work.
 
 Facts in the "Model" column come from `ollama show <model>` and the Ollama catalogue page, checked on
@@ -44,7 +44,7 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
   - Extra tools (`v2`) slightly lowered its score (89 % to 80 %). Turning on reasoning (`--think`) cost
     twice the time and lowered the score (79 %, 22 runs), with one exception: that run answered `explain_has`
     correctly (`_has`). The same model also got it right in 2 of 3 runs when its tools were served over MCP
-    ([09-mcp.md](09-mcp.md)), so it can, sometimes. Three correct runs out of 31 is an anecdote, not a trend.
+    ([09-mcp.md](journey/09-mcp.md)), so it can, sometimes. Three correct runs out of 31 is an anecdote, not a trend.
 
 ### `gemma4:26b` (Google)
 - **Model:** 16 GB, 26.2B parameters of which 4B active, MoE, 262k context. Capabilities: tools, vision,
@@ -136,7 +136,7 @@ Rows marked "22 runs" were run once per question (too slow for 3 repeats); the o
 | Confident wrong answers | every model, 5 to 24 % | Keep WRONG as its own column; verify against the server |
 | "Not visible to my tools" read as "does not exist" | allergy case: `glm-4.7-flash`, `qwen3:8b`, `deepseek-r1` | Keep the case; treat as a safety test |
 | Hitting the step cap | `glm-4.7-flash`, `nemotron-3-nano`, `gpt-oss --think` | Counted as abstention (the agent says it does not know) |
-| Harness problems (six: five scorer bugs and the reasoning leak) | all steps | Read raw answers; re-score from saved results (`steps/08c_rescore.py`); see [08-evals.md](08-evals.md) |
+| Harness problems (six: five scorer bugs and the reasoning leak) | all steps | Read raw answers; re-score from saved results (`steps/08c_rescore.py`); see [08-evals.md](journey/08-evals.md) |
 | Look-alike Unicode characters (U+2011 hyphen, U+202F space) | `granite4`, `gpt-oss` (28 of 66 answers contain some) | `normalize()` in the checkers |
 | A malformed filter silently returns everything | `granite4` on patient 999999 | Open: the tool could reject a `query` without `=` |
 | `explain_has` almost never solved | 3 of 31 runs correct in steps 8-9 (a later run, step 12, got 6 of 6; unexplained), all `gpt-oss:20b` (1 with `--think`, 2 over MCP); 0 for the other 8 models | Open: likely needs better retrieval for the spec's `_has` section, or reasoning |

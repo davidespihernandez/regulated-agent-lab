@@ -3,7 +3,7 @@
 Goal: let the model *ask* for things (search the spec, query the FHIR server) while our code decides
 what actually runs.
 
-Code: [`core/tools.py`](../core/tools.py) and [`steps/06_tools.py`](../steps/06_tools.py).
+Code: [`core/tools.py`](../../core/tools.py) and [`steps/06_tools.py`](../../steps/06_tools.py).
 
 ```bash
 uv run python steps/06_tools.py

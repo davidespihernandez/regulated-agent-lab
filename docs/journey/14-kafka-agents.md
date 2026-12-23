@@ -51,6 +51,10 @@ tracer: a read-only consumer group on every topic (the audit log)
 
 ## Run it by hand
 
+> **Update (steps 22-24):** this bus now also runs as one Astro blueprint; a blueprint holds one agent, so the
+> coordinator is the agent and Redpanda and the specialists are custom containers (see
+> [24](24-bus-in-astro.md)). The text below is the original plain-Python version, which still works.
+
 Everything below runs on your machine, but **not yet as an Astro blueprint**: the specialists are ordinary Python
 processes that talk to Redpanda (Docker) and to Ollama. (Astro itself also runs locally, with `ast project start`,
 as in steps 10-13; packaging this bus as a blueprint is a later step. Open question: whether one blueprint can hold

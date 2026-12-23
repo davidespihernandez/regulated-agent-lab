@@ -4,7 +4,7 @@ Goal: before porting the agent to [Astro](https://astropods.com) (a Postman prod
 deploying and observing agents), answer four cheap questions with a throwaway agent that has **no LLM**.
 Nothing in this phase touches the Astro cloud: everything runs in your Docker through `ast project start`.
 
-The spike lives in [`astro/david-espi-fhir-agent/`](../astro/david-espi-fhir-agent/). It is a do-nothing
+The spike lives in [`astro/david-espi-fhir-agent/`](../../astro/david-espi-fhir-agent/). It is a do-nothing
 agent that answers any message with a report of what it can see from inside its container.
 
 ## What Astro is, in one paragraph

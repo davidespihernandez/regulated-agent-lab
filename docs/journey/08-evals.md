@@ -355,7 +355,7 @@ roughly one is within noise; the safe reading is "no evidence that thinking help
 Both were smoke-tested first (both call tools; `nemotron-3-nano` already ran out of steps on a trivial question).
 `glm-4.7-flash` ran with 3 repeats (54 % weighted), `nemotron-3-nano` with 1 (39 %). The per-model findings,
 including the allergy answers that turn "I cannot see it" into "there is none", are in
-[models.md](models.md).
+[models.md](../models.md).
 
 ## Fourth round: granite4, and a sixth harness issue
 
@@ -375,7 +375,7 @@ the original files, and prints every change. Result: 3 runs changed, all `granit
 
 What the rest of the `granite4` failures are (checked, they are real): wrong weight, wrong date filters, a
 patient identity mix-up on a non-existent id, and an allergy answer that says "no documented allergies". See
-[models.md](models.md). A tool-design gap shows up too: our `fhir_search` accepts a `query` without `=`
+[models.md](../models.md). A tool-design gap shows up too: our `fhir_search` accepts a `query` without `=`
 and returns every patient, which a weak model took for a match.
 
 ## Models to try next

@@ -8,7 +8,7 @@ Usage:
     python3 steps/08b_leaderboard.py data/results/*.json --out industries/healthcare-fhir/results/leaderboard.md
 
 If the same model/tools label appears in several files, all its runs are pooled. Pass only the files
-you want to compare (older files use an earlier, buggier scorer: see docs/08-evals.md).
+you want to compare (older files use an earlier, buggier scorer: see docs/journey/08-evals.md).
 """
 import argparse
 import json

@@ -1,6 +1,6 @@
 """Step 4: load the synthetic patients into the local FHIR server and explore them.
 
-Prerequisites (see docs/04-fhir-server.md):
+Prerequisites (see docs/journey/04-fhir-server.md):
   - HAPI FHIR running at http://localhost:8080/fhir
   - Synthea output in data/synthea/output/fhir
 
@@ -64,7 +64,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     if not SYNTHEA_DIR.exists():
-        sys.exit(f"No Synthea output at {SYNTHEA_DIR}. See docs/04-fhir-server.md.")
+        sys.exit(f"No Synthea output at {SYNTHEA_DIR}. See docs/journey/04-fhir-server.md.")
     if fhir.count("Patient") and not args.force:
         print("The server already has patients, skipping the load (use --force to load again, it duplicates data).")
     else:

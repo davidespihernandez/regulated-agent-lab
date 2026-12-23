@@ -3,7 +3,7 @@
 Question this answers: does putting a bus (coordinator + specialists) between the user and the tools cost
 accuracy, or only time?
 
-Prerequisites: Redpanda running (docs/14-kafka-agents.md), HAPI loaded with the 31 patients, Ollama running.
+Prerequisites: Redpanda running (docs/journey/14-kafka-agents.md), HAPI loaded with the 31 patients, Ollama running.
 
 Usage (repo root):
     uv run python steps/15_bus_evals.py --repeats 3

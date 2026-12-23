@@ -4,7 +4,7 @@ A throwaway [Astro](https://astropods.com) agent with **no LLM**. Any message re
 Postgres/pgvector status, whether the HAPI FHIR sidecar is reachable, and whether `core/` was imported from
 the repo root. It exists to answer infrastructure questions before the real agent is ported.
 
-See [`docs/10-astro-phase1.md`](../../docs/10-astro-phase1.md) for the questions, the answers and how to run it.
+See [`docs/journey/10-astro-phase1.md`](../../docs/journey/10-astro-phase1.md) for the questions, the answers and how to run it.
 
 ```bash
 ast spec validate

@@ -2,8 +2,8 @@
 
 Goal: understand what an LLM call really is, before adding RAG or agents on top.
 
-Code: [`core/llm.py`](../core/llm.py) (a ~50 line client) and
-[`steps/03_hello_llm.py`](../steps/03_hello_llm.py) (four experiments).
+Code: [`core/llm.py`](../../core/llm.py) (a ~50 line client) and
+[`steps/03_hello_llm.py`](../../steps/03_hello_llm.py) (four experiments).
 
 ```bash
 python3 steps/03_hello_llm.py        # no dependencies to install

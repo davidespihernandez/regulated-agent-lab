@@ -8,7 +8,7 @@
 #   knowledge.fhir        HAPI FHIR server, filled by the `fhir_load` job
 #
 # A blueprint holds exactly one `agent`, so the specialists are declared as custom containers under `knowledge`.
-# That is a stretch of the word: see docs/24-bus-in-astro.md.
+# That is a stretch of the word: see docs/journey/24-bus-in-astro.md.
 spec: blueprint/v1
 name: david-espi-fhir-bus
 

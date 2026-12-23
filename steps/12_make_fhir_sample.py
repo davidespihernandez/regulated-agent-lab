@@ -13,7 +13,7 @@ The selection rule is deliberately boring and deterministic (so anyone can regen
 Hospital and practitioner bundles are always included: patient bundles reference them and HAPI rejects dangling
 references, which is why step 4 loads them first.
 
-Run from the repo root (needs data/synthea/output/fhir, see docs/04-fhir-server.md):
+Run from the repo root (needs data/synthea/output/fhir, see docs/journey/04-fhir-server.md):
     python3 steps/12_make_fhir_sample.py
 """
 
@@ -59,7 +59,7 @@ def profile(path: Path) -> dict | None:
 
 def main() -> None:
     if not SRC.exists():
-        sys.exit(f"No Synthea output at {SRC}. See docs/04-fhir-server.md.")
+        sys.exit(f"No Synthea output at {SRC}. See docs/journey/04-fhir-server.md.")
 
     infos = sorted(SRC.glob("hospitalInformation*.json")) + sorted(SRC.glob("practitionerInformation*.json"))
     candidates = []
