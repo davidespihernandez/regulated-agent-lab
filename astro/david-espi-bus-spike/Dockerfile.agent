@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1
+RUN pip install --no-cache-dir "astropods-adapter-core>=0.11" aiokafka
+COPY busutil.py agent.py ./
+RUN adduser --disabled-password --uid 1000 agent
+USER agent
+CMD ["python", "agent.py"]

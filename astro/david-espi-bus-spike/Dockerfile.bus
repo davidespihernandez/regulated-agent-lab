@@ -1,0 +1,6 @@
+FROM docker.redpanda.com/redpandadata/redpanda:latest
+# Arguments after the image name replace the default command. The advertised address is the name the OTHER
+# containers use to reach this one: knowledge-<key>.
+CMD ["redpanda", "start", "--mode", "dev-container", "--smp", "1", "--memory", "512M", "--reserve-memory", "0M", \
+     "--node-id", "0", "--check=false", "--kafka-addr", "internal://0.0.0.0:9092", \
+     "--advertise-kafka-addr", "internal://knowledge-spikebus:9092"]

@@ -184,6 +184,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 19 | The role as a parameter, also told to the policy step: spoofing blocked 10/10, role-less front desk and billing leak 0/20. A single agent with the same tool layer then beats the bus on these cases (99 % vs 83 %) | [docs/19-authenticated-role.md](docs/19-authenticated-role.md), `core/roles.py` |
 | 20 | A time budget around every model call, and one model per job in the bus. `gemma4:26b` as coordinator looked better (89 % vs 83 %, not established); as policy model it abstained and the gate let a spoofed request through 3/3; for data it gave confident wrong counts | [docs/20](docs/20-models-per-role.md) |
 | 21 | The role access matrix as a table in code, checked before any tool touches the server. The spoofed request that leaked 3/3 with a weaker policy model now leaks 0/3; denial cases show no leaks in 45 runs. Over-refusals and one unexplained evaluation-vs-hand discrepancy remain | [docs/21](docs/21-role-table-in-code.md) |
-| 22 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 22 | Spike: can the bus live in one Astro blueprint? One agent per blueprint, but Redpanda and a long-running worker can be custom containers of the same blueprint and exchange messages. Gotchas: `environment` ignored locally, only the agent gets `KNOWLEDGE_*` | [docs/22](docs/22-bus-in-astro-spike.md) |
+| 23 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.

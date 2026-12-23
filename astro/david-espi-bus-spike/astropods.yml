@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://astropods.com/schema/package.json
+# SPIKE (step 22): can ONE blueprint hold a message bus, a long-running worker and the user-facing agent?
+# The schema allows exactly one `agent`, so the worker and the broker are declared as custom `knowledge`
+# containers, the same mechanism step 10 used for HAPI FHIR.
+spec: blueprint/v1
+name: david-espi-bus-spike
+
+agent:
+  build:
+    context: .
+    dockerfile: Dockerfile.agent
+  interfaces:
+    messaging: true
+    frontend: false
+
+knowledge:
+  # Redpanda, built from a 2-line Dockerfile because a custom container cannot pass a command.
+  spikebus:
+    container:
+      build:
+        context: .
+        dockerfile: Dockerfile.bus
+      port: 9092
+  # A worker that never exits: it consumes tasks from the bus and answers them. No port of its own.
+  spikeworker:
+    container:
+      build:
+        context: .
+        dockerfile: Dockerfile.worker
+    # `environment:` under `container` is accepted by the schema but was NOT applied locally (the container
+    # started with no such variable). `inputs` is the documented way to give a custom container its settings.
+    inputs:
+      - name: KAFKA_BOOTSTRAP
+        datatype: string
+        default: knowledge-spikebus:9092
+        description: Where the broker is, as seen from another container of this blueprint.
