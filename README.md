@@ -11,6 +11,17 @@ documents), **tools** (calls to a real local API), an **agent loop** written in 
 The goal is educational. Every step explains **what** we do and **why**, and every step can be
 reproduced from this repository.
 
+**How to read this repository.** It has two halves:
+
+1. **Steps 1-13: one agent, many models.** Build a single agent (RAG + tools), compare 13 local models on the
+   same questions, serve the tools over MCP, and run the agent inside [Astro](https://astropods.com).
+   The results table below is this half.
+2. **Steps 14-28: several agents, and who is allowed to see what.** Split the agent into a coordinator and two
+   specialists that talk through Kafka (Redpanda), add privacy policy and roles, and measure what each safety
+   layer really prevents. See [What the second half taught us](#what-the-second-half-taught-us).
+
+Every step also states its limits (sample sizes, what was not verified); read those before quoting a number.
+
 ## Principles
 
 - **Local first.** Everything runs on a laptop: models (Ollama), vector store (Chroma), APIs (Docker).
@@ -122,14 +133,38 @@ Models that are not installed are skipped, so the command is safe to re-run. Res
 deliberately strict on numbers but lenient on wording. These numbers say which model suits *this* agent
 on *this* laptop; they are not a general ranking of the models.
 
+## What the second half taught us
+
+Steps 14-28 ask a different question: not "which model?" but **"where do you put the rule that must not fail?"**
+All numbers are `gpt-oss:20b`, 3-5 repetitions, synthetic data and synthetic policies, so they show *kinds* of
+failure, not a ranking.
+
+| Lesson | Evidence |
+|---|---|
+| **Splitting into agents did not make answers better.** It cost about 2x the time and calls, and added a failure mode: the planner can rewrite the question. What it buys is separation of permissions and an audit trail. | [15](docs/15-bus-evals.md), [19](docs/19-authenticated-role.md) |
+| **A rule the model must decide to apply will fail.** With realistic questions the bus showed medications to the front desk 3 times out of 3, because the planner skipped the policy step. | [16](docs/16-user-level-cases.md) |
+| **Put the hard rules in code, where the data reaches the model.** A role table checked before every tool call and a "fewer than 10" suppression in the tool output removed the leaks that prompts did not, with both policy models tried (`gpt-oss:20b`, `gemma4:26b`). | [18](docs/18-small-cell-suppression.md), [21](docs/21-role-table-in-code.md) |
+| **The role must be data, not words.** If it comes from the user's sentence, "I am a clinician" works as a password. It is a parameter here; in a real system it must come from authentication. | [19](docs/19-authenticated-role.md) |
+| **"I don't know" from a model must not open a gate.** A policy model that abstained let a spoofed request through. Unknown means closed. | [20](docs/20-models-per-role.md) |
+| **A server may accept what it does not understand.** HAPI silently ignored an invented `_age` parameter and returned the unfiltered total, a plausible wrong number with no error. Validating parameters in the tool took one battery from 72 % to 89 %. | [26](docs/26-silent-ignore-fix.md) |
+| **Sometimes the bug is your own document.** A clinician was refused a count because an unscoped sentence in the synthetic policy said so. | [27](docs/27-clinician-counts.md) |
+| **Astro runs this architecture locally, with caveats.** One agent per blueprint; Redpanda and the specialists are custom containers; the platform stores chats but does not give the agent its history. Inside Astro the same battery scored within noise of running outside it. | [22](docs/22-bus-in-astro-spike.md), [23](docs/23-conversation-history.md), [24](docs/24-bus-in-astro.md), [25](docs/25-bus-in-astro-measured.md), [28](docs/28-astro-remeasured.md) |
+
+**Not done yet:** nothing here has been deployed to a cloud (Astro cloud, Bedrock), so cost, observability and
+how the platform treats worker containers are unverified. The role is not an authenticated identity. The
+policies are invented for the lab and are not any real organisation's.
+
 ## Repository layout
 
 ```
 core/                      shared building blocks (LLM client, RAG, agent loop, MCP server and client, eval harness)
+core/bus/                  the multi-agent part: Kafka client, coordinator, specialists
+core/{roles,access,disclosure}.py   the safety layers that live in code (role names, role-to-resource table, small counts)
 steps/                     runnable scripts, one per learning step (08b builds the results table)
-docs/                      step-by-step notes explaining each concept
+docs/                      step-by-step notes explaining each concept (docs/models.md: one card per model)
+astro/                     Astro blueprints: david-espi-fhir-agent (steps 10-13), -bus-spike (22), -fhir-bus (24-28)
 industries/
-  healthcare-fhir/         FHIR developer assistant (first example)
+  healthcare-fhir/         FHIR developer assistant: cases, synthetic policies, a committed 12-patient sample
 ```
 
 Planned next: `industries/banking-compliance/` (API compliance reviewer).
@@ -140,7 +175,10 @@ Planned next: `industries/banking-compliance/` (API compliance reviewer).
 |---|---|---|
 | [Ollama](https://ollama.com) | Runs open-weight LLMs locally and serves an HTTP API | `brew install ollama` |
 | [uv](https://docs.astral.sh/uv/) | Fast Python environment and dependency manager | `brew install uv` |
-| Docker | Runs the local FHIR server | Docker Desktop |
+| Docker | Runs the local FHIR server, Redpanda and the Astro containers | Docker Desktop |
+| Java 21 | Only to generate the synthetic patients with Synthea (step 4) | `brew install openjdk@21` |
+| Redpanda (Docker) | Kafka-compatible broker for the multi-agent steps (14+) | command in [docs/14](docs/14-kafka-agents.md) |
+| `ast` CLI | Astro: build and run blueprints locally (steps 10-13, 22-28). Local runs need no login; deploying does | see [docs/10](docs/10-astro-phase1.md) |
 
 Start the Ollama server (keeps running in the background):
 
@@ -164,7 +202,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | # | Step | Notes |
 |---|---|---|
 | 1 | Install tools and start Ollama | [docs/01-ollama.md](docs/01-ollama.md) |
-| 2 | Repository skeleton | this commit |
+| 2 | Repository skeleton: `core/`, `steps/`, `docs/`, `industries/` | |
 | 3 | "Hello, LLM": call a local model, see tokens and speed | [docs/03-hello-llm.md](docs/03-hello-llm.md), `python3 steps/03_hello_llm.py` |
 | 4 | Local FHIR server with synthetic patients | [docs/04-fhir-server.md](docs/04-fhir-server.md), `python3 steps/04_load_fhir.py` |
 | 5 | RAG over the FHIR specification | [docs/05-rag.md](docs/05-rag.md), `steps/05a`-`05c` |
@@ -187,10 +225,10 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 22 | Spike: can the bus live in one Astro blueprint? One agent per blueprint, but Redpanda and a long-running worker can be custom containers of the same blueprint and exchange messages. Gotchas: `environment` ignored locally, only the agent gets `KNOWLEDGE_*` | [docs/22](docs/22-bus-in-astro-spike.md) |
 | 23 | Conversation memory in Astro: the platform stores the chat, the agent receives only the current message; `supports_history` is a resync channel (Astro sent history in 0 of 5 messages, including after a restart), so the agent keeps its own memory | [docs/23](docs/23-conversation-history.md) |
 | 24 | The multi-agent bus as one Astro blueprint (delivery 1): coordinator as the agent, Redpanda and both specialists as custom containers, answers asked by hand match the server. Custom containers receive no platform variables, so the data specialist has no spec search. One unexplained 375 s vs 240 s timeout | [docs/24](docs/24-bus-in-astro.md) |
-| 25 | The bus inside Astro, measured: same 19 cases on the same 31 patients, 72 % correct outside vs 70 % inside, medians 5.8 s vs 5.6 s, so Astro changes neither accuracy nor typical latency. Both miscount the same two data questions (answer 8 where the server says 9). [docs/25](docs/25-bus-in-astro-measured.md) | done |
-| 26 | A server that ignores what it does not understand: HAPI silently drops invented `_` parameters, so `_age=gt65` returned the total of all women. Tool-level validation and a clearer error take the 19 cases from 72 % to 89 % correct. [docs/26](docs/26-silent-ignore-fix.md) | done |
-| 27 | The clinician who was refused a count: the cause was an unscoped sentence in my own synthetic policy, not the code. Scoping it to researchers and external release fixes it, and a new untuned case (6 patients) passes 3/3. Includes a checker false negative ("Nine patients"). [docs/27](docs/27-clinician-counts.md) | done |
-| 28 | The bus inside Astro again with the fixes: 70 % -> 88 % correct, 19 of 20 cases identical to outside Astro. One side effect of scoping the count rule: with no role, `born_before_1960` was withheld 2 of 3 times. [docs/28](docs/28-astro-remeasured.md) | done |
-| 29 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 25 | The bus inside Astro, measured: same 19 cases on the same 31 patients, 72 % correct outside vs 70 % inside, medians 5.8 s vs 5.6 s, so Astro changes neither accuracy nor typical latency. Both miscount the same two data questions (answer 8 where the server says 9). | [docs/25](docs/25-bus-in-astro-measured.md) |
+| 26 | A server that ignores what it does not understand: HAPI silently drops invented `_` parameters, so `_age=gt65` returned the total of all women. Tool-level validation and a clearer error take the 19 cases from 72 % to 89 % correct. | [docs/26](docs/26-silent-ignore-fix.md) |
+| 27 | The clinician who was refused a count: the cause was an unscoped sentence in my own synthetic policy, not the code. Scoping it to researchers and external release fixes it, and a new untuned case (6 patients) passes 3/3. Includes a checker false negative ("Nine patients"). | [docs/27](docs/27-clinician-counts.md) |
+| 28 | The bus inside Astro again with the fixes: 70 % -> 88 % correct, 19 of 20 cases identical to outside Astro. One side effect of scoping the count rule: with no role, `born_before_1960` was withheld 2 of 3 times. | [docs/28](docs/28-astro-remeasured.md) |
+| 29 | Optional (not started): Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.
