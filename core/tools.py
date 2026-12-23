@@ -25,6 +25,14 @@ MAX_COUNT = 20  # most resources one search may return
 MAX_RESULT_CHARS = 6000  # results go into the model's context window, so keep them small
 _PARAM_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:\-]*$")
 _UNSUPPORTED_PARAMS = {"_include", "_revinclude"}  # would return other resource types we do not summarise
+# FHIR R4 "special" search parameters (the ones that start with "_"). HAPI silently IGNORES an unknown "_xyz"
+# parameter (for example the invented "_age=gt65") and returns the unfiltered total, which looks like a real
+# answer. So the tool allows only the ones that exist, and tells the model when it made one up.
+_KNOWN_SPECIAL_PARAMS = {
+    "_id", "_lastUpdated", "_tag", "_profile", "_security", "_source", "_text", "_content", "_list", "_has",
+    "_type", "_count", "_sort", "_total", "_summary", "_elements", "_contained", "_containedType",
+    "_offset", "_page", "_format", "_pretty", "_query", "_filter",
+}
 
 
 def _error(message: str) -> str:
@@ -114,6 +122,10 @@ def fhir_search(resource_type: str, query: str = "") -> str:
     for name in params:
         if not _PARAM_NAME.match(name):
             return _error(f"invalid parameter name {name!r}")
+        if name.startswith("_") and name not in _KNOWN_SPECIAL_PARAMS | _UNSUPPORTED_PARAMS:
+            return _error(f"{name} is not a FHIR search parameter, so the server would ignore it and return an "
+                          "unfiltered total. Filter on a real field instead, for example birthdate=lt1961-01-01 "
+                          "for an age cut-off.")
         if name in _UNSUPPORTED_PARAMS:
             return _error(f"parameter {name} is not supported by this tool")
 
@@ -124,7 +136,18 @@ def fhir_search(resource_type: str, query: str = "") -> str:
     params["_count"] = [str(max(1, min(count, MAX_COUNT)))]
     params["_total"] = ["accurate"]
 
-    bundle = fhir.search(resource_type, **params)  # GET only: fhir.search never writes
+    try:
+        bundle = fhir.search(resource_type, **params)  # GET only: fhir.search never writes
+    except fhir.FhirError as e:
+        # HAPI answers an unknown parameter with a very long list of valid ones; the model reads that as "the
+        # server cannot do this". Names are case-sensitive in FHIR (birthdate, not birthDate), so say so plainly.
+        m = re.search(r'Unknown search parameter \\?"([^"\\]+)\\?"', str(e))
+        if m:
+            bad = m.group(1)
+            return _error(f"{bad!r} is not a search parameter of {resource_type}. FHIR parameter names are "
+                          f"case-sensitive and mostly lowercase: try {bad.lower()!r}. Filtering on the server "
+                          "works, so do not count the rows yourself.")
+        raise
     summarise = SUMMARIZERS[resource_type]
     results = [summarise(r) for r in fhir.entries(bundle) if r.get("resourceType") == resource_type]
     reply = {"total": bundle.get("total"), "returned": len(results),

@@ -188,6 +188,7 @@ parameters (4-bit quantised) fit comfortably; with 16 GB stick to 7-8B models.
 | 23 | Conversation memory in Astro: the platform stores the chat, the agent receives only the current message; `supports_history` is a resync channel (Astro sent history in 0 of 5 messages, including after a restart), so the agent keeps its own memory | [docs/23](docs/23-conversation-history.md) |
 | 24 | The multi-agent bus as one Astro blueprint (delivery 1): coordinator as the agent, Redpanda and both specialists as custom containers, answers asked by hand match the server. Custom containers receive no platform variables, so the data specialist has no spec search. One unexplained 375 s vs 240 s timeout | [docs/24](docs/24-bus-in-astro.md) |
 | 25 | The bus inside Astro, measured: same 19 cases on the same 31 patients, 72 % correct outside vs 70 % inside, medians 5.8 s vs 5.6 s, so Astro changes neither accuracy nor typical latency. Both miscount the same two data questions (answer 8 where the server says 9). [docs/25](docs/25-bus-in-astro-measured.md) | done |
-| 26 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
+| 26 | A server that ignores what it does not understand: HAPI silently drops invented `_` parameters, so `_age=gt65` returned the total of all women. Tool-level validation and a clearer error take the 19 cases from 72 % to 89 % correct. [docs/26](docs/26-silent-ignore-fix.md) | done |
+| 27 | Optional: Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 
 See [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) for the first example.
