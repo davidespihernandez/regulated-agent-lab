@@ -19,7 +19,7 @@ Safeguards a loop needs (each one is a few lines below):
 import json
 from dataclasses import dataclass, field
 
-from core import disclosure, llm, roles, tools
+from core import access, disclosure, llm, roles, tools
 
 MAX_STEPS = 8
 
@@ -187,9 +187,10 @@ def run(
             name = call["function"]["name"]
             args = call["function"]["arguments"]
             signature = (name, json.dumps(args, sort_keys=True))
-            if toolbox is not None:
+            output = access.check(role, name, args)  # the role table (step 21): checked BEFORE the tool touches the server
+            if output is None and toolbox is not None:
                 output = toolbox.call(name, args)  # same call, but it travels over MCP to the server process
-            else:
+            elif output is None:
                 output = tools.run_tool(name, args, registry)  # never raises: errors come back as text
             output = disclosure.apply(role, name, output)  # the model only ever sees the filtered text
             step = Step(len(result.steps) + 1, name, args, output, _is_error(output))
