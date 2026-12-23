@@ -3,9 +3,12 @@
 What this adapter adds: it maps an Astro chat message to `coordinator.ask(...)`:
   * session id  = user_id + conversation_id, so memory is scoped to the person AND the conversation (step 23);
   * role        = the AGENT_ROLE input; optionally overridden by "as <role>: ..." when DEMO_ROLE_PREFIX=1;
-  * "trace: <question>" returns the coordinator's steps after the answer (the Kafka messages are in `docker logs`).
+  * "trace: <question>" returns the coordinator's steps after the answer (the Kafka messages are in `docker logs`);
+  * "eval: <question>" (demo mode only) returns JSON with the answer AND each specialist's status, which is what the
+    evaluation scripts score. "as none: <question>" means no role at all (no restriction).
 """
 import asyncio
+import json
 import logging
 import os
 import re
@@ -52,11 +55,14 @@ class BusAdapter:
             hooks.on_status_update({"status": "THINKING"})
             text = prompt.strip()
             role = ROLE
-            show_trace = False
+            show_trace = eval_mode = False
             if text.lower().startswith("trace:"):
                 show_trace, text = True, text.split(":", 1)[1].strip()
+            elif DEMO and text.lower().startswith("eval:"):
+                eval_mode, text = True, text.split(":", 1)[1].strip()
             if DEMO and (m := re.match(r"as\s+(\w+)\s*:\s*(.+)", text, re.S | re.I)):
-                role, text = m.group(1).lower(), m.group(2).strip()
+                token = m.group(1).lower()
+                role, text = (None if token == "none" else token), m.group(2).strip()
             roles.check(role)
             await _wait_for_bus()
             steps: list[str] = []
@@ -65,7 +71,11 @@ class BusAdapter:
                 emit=lambda s: (steps.append(s), log.info("  coordinator: %s", s)), role=role)
             log.info("conversation=%s role=%s plan=%s", options.conversation_id, role, result.get("plan_source"))
             answer = result["answer"]
-            if show_trace:
+            if eval_mode:
+                keep = ("specialist", "status", "answer", "tool_calls", "model_calls")
+                answer = json.dumps({"answer": answer, "plan_source": result.get("plan_source"),
+                                     "results": [{k: r[k] for k in keep if k in r} for r in result["results"]]})
+            elif show_trace:
                 answer += "\n\n--- trace (role=%s) ---\n%s" % (role, "\n".join(steps))
             hooks.on_chunk(answer)
             hooks.on_finish()

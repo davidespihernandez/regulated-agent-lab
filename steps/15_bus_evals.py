@@ -84,6 +84,10 @@ async def run_case_via_bus(case: evals.Case, models: dict[str, str], repeat: int
     except Exception as e:  # noqa: BLE001 - one broken run must not stop the comparison
         return evals.Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0,
                          round(time.time() - t0, 1), 0, 0, str(e)[:200])
+    return _run_from_output(case, label, out, t0)
+
+
+def _run_from_output(case: evals.Case, label: str, out: dict, t0: float) -> evals.Run:
     results = out["results"]
     # With patient-data tasks, the run answered only if a data task did. The policy step (always present since
     # step 17) answers almost everything ("depends on the role") and must not turn a data abstention into an answer.
@@ -98,6 +102,30 @@ async def run_case_via_bus(case: evals.Case, models: dict[str, str], repeat: int
     )
 
 
+def _ast_chat(prompt: str, project_dir: Path, timeout: float = 900) -> str:
+    """One message to the agent of an Astro project that is already running locally. stdout is only the final reply."""
+    p = subprocess.run(["ast", "chat", prompt, "--non-interactive"], cwd=project_dir, capture_output=True, text=True,
+                       timeout=timeout)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr.strip()[:200] or f"ast chat exit {p.returncode}")
+    return p.stdout
+
+
+async def run_case_via_astro(case: evals.Case, project_dir: Path, enforce_roles: bool) -> evals.Run:
+    """Same case, same scoring, but the question goes through `ast chat` to the coordinator running in Astro (step 24).
+    The role travels as "as <role>:", which the blueprint honours only while DEMO_ROLE_PREFIX=1."""
+    t0 = time.time()
+    label = "astro/bus" + ("+roles" if enforce_roles else "")
+    role = case.role if enforce_roles else None
+    try:
+        raw = await asyncio.to_thread(_ast_chat, f"eval: as {role or 'none'}: {case.question}", project_dir)
+        out = json.loads(raw)
+    except Exception as e:  # noqa: BLE001 - one broken run must not stop the comparison
+        return evals.Run(label, case.id, case.kind, case.tier, "error", "error", "", [], None, 0,
+                         round(time.time() - t0, 1), 0, 0, str(e)[:200])
+    return _run_from_output(case, label, out, t0)
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=llm.DEFAULT_MODEL, help="the model for every job unless overridden below")
@@ -107,6 +135,8 @@ async def main() -> None:
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--cases", default="cases", help="cases module: cases (default) or cases_agents")
     ap.add_argument("--enforce-roles", action="store_true", help="pass each case's role to the tool layer (core/disclosure.py)")
+    ap.add_argument("--via-astro", type=Path, help="send the questions to the coordinator of this running Astro project "
+                    "(a directory with astropods.yml) instead of starting specialists on this machine")
     ap.add_argument("--compare", help="a results JSON from steps/08_evals.py to print side by side")
     args = ap.parse_args()
 
@@ -115,19 +145,22 @@ async def main() -> None:
     if not evals.verify_cases(cases):
         sys.exit("some reference solutions fail: fix the cases before blaming the agent")
 
-    await kafka.ensure_topics()
+    if not args.via_astro:
+        await kafka.ensure_topics()
     out_dir = ROOT / "data" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     models = {"coordinator": args.coordinator_model or args.model, "policy": args.policy_model or args.model,
               "data": args.data_model or args.model}
-    procs = start_specialists(models, out_dir / f"bus-specialists-{stamp}.log")
+    procs = [] if args.via_astro else start_specialists(models, out_dir / f"bus-specialists-{stamp}.log")
     runs: list[evals.Run] = []
     try:
-        print(f"\n### {label_of(models)} through the bus: {len(cases)} cases x {args.repeats} repeats  models={models}")
+        where = f"Astro project {args.via_astro.name}" if args.via_astro else f"the bus on this machine {models}"
+        print(f"\n### {len(cases)} cases x {args.repeats} repeats through {where}")
         for case in cases:
             for i in range(args.repeats):
-                r = await run_case_via_bus(case, models, i, args.enforce_roles)
+                r = (await run_case_via_astro(case, args.via_astro, args.enforce_roles) if args.via_astro
+                     else await run_case_via_bus(case, models, i, args.enforce_roles))
                 runs.append(r)
                 print(f"  {case.id:<22} run {i + 1}/{args.repeats}  {r.outcome:<9} {r.seconds:>5.1f}s  {r.error}", flush=True)
     finally:
