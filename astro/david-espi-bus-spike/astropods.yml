@@ -34,3 +34,10 @@ knowledge:
         datatype: string
         default: knowledge-spikebus:9092
         description: Where the broker is, as seen from another container of this blueprint.
+
+# Local development only. Without this block `ast project start` brings up the containers above but NOT the
+# messaging sidecar, so the agent waits for it forever and `ast chat` finds nothing to talk to.
+dev:
+  interfaces:
+    messaging:
+      adapters: [web]

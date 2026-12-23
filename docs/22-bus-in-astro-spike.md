@@ -28,12 +28,13 @@ The mechanism step 10 used for HAPI FHIR is a **custom container under `knowledg
 | A worker that never exits | `knowledge.spikeworker.container.build`, no port | Starts and stays up, waits for the broker, then consumes |
 | The user-facing agent | `agent`, as in step 10 | Starts; sees the broker |
 
-What was checked, from inside the agent container:
+What was checked, first from inside the agent container and then through the real chat:
 - The agent receives `KNOWLEDGE_SPIKEBUS_HOST=knowledge-spikebus` and `KNOWLEDGE_SPIKEBUS_PORT=9092`.
 - Containers reach each other by the name **`knowledge-<key>`** (Docker alias on the project's network).
-- Three messages went agent -> broker -> worker -> broker -> agent. Each reply carried the right id, the worker
-  log shows the three tasks, and every round trip took a few milliseconds (a number about a tiny local test, not about
-  the real lab).
+- Three messages went agent -> broker -> worker -> broker -> agent from inside the container, and two more went
+  through the real path: `ast chat` -> messaging sidecar -> agent -> Redpanda -> worker -> Redpanda -> agent ->
+  `ast chat`. Each reply carried the right id and the worker log shows every task. Round trips took 2-3 ms (a
+  number about a tiny local test, not about the real lab).
 
 ## Gotchas found on the way
 
@@ -45,10 +46,12 @@ What was checked, from inside the agent container:
    the broker is ready, which the spike does. What happens on a deployed agent was not checked.
 4. **A custom container's port is published on the host** (`0.0.0.0:9092`). That is an unauthenticated broker
    reachable from the network the laptop is on. Stop the project when you are not using it.
-5. **The messaging sidecar did not start** in this run, and the agent logged "Waiting for messaging service" ten
-   times. At that moment `ast whoami` reported "Your session has ended" and the `astropods/messaging` image was
-   already on disk. I suspect the expired login is the cause, but I did not prove it. As a consequence **the
-   path `ast chat` -> agent was not exercised**; the round trip was run from inside the agent container.
+5. **Without a `dev` block the messaging sidecar does not start locally.** The first run brought up the three
+   containers but no `astro-messaging`; the agent logged "Waiting for messaging service" ten times and `ast chat`
+   answered "no local chat is running". My first guess was the expired `ast` login. **That was wrong**: after
+   logging in again the result was identical. The difference was in `astropods.yml`: the step 10 project has
+   `dev.interfaces.messaging.adapters: [web]` and the spike did not. With that block added, `astro-messaging`
+   starts and `ast chat` works. The docs I read do not say this; I found it by diffing the two files.
 
 ## What this suggests for the real bus (hypothesis, not built)
 
@@ -66,6 +69,5 @@ user to role in the coordinator would replace the parameter that step 19 left as
 
 ## Not verified
 
-- The chat path through the messaging sidecar (needs `ast login`).
 - Behaviour on a deployed agent: restarts, billing of the extra containers, resource limits, where the data lives.
 - Anything with a model, FHIR or the real specialists.
