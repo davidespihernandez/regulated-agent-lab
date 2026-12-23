@@ -21,6 +21,14 @@ from core import agent as lab_agent  # core/agent.py: the loop (the folder `agen
 from core import tools as lab_tools
 
 MODEL = os.environ.get("LAB_MODEL", "gpt-oss:20b")
+
+# Conversation memory (step 23). Astro stores the chat, but hands the agent only the CURRENT message. The agent keeps
+# the earlier turns itself, per conversation_id. When Astro decides the agent's version has drifted (an edited or
+# branched conversation) it sends `options.history`, and that REPLACES what we hold for the conversation.
+# This lives in the process: a restart forgets it unless Astro resends the history. Nothing is written to disk.
+MEMORY: dict[str, list[dict]] = {}
+MAX_TURNS = 6        # the model sees at most this many earlier user/assistant pairs
+MAX_CHARS = 1500     # each earlier message is cut to this length, to protect the context window
 TOOLSET = os.environ.get("LAB_TOOLSET", "v1-data")
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -42,8 +50,17 @@ class FhirAgentAdapter:
             return
         try:
             hooks.on_status_update({"status": "THINKING"})
+            cid = options.conversation_id
+            if options.history is not None:  # Astro says our memory of this conversation is out of date
+                MEMORY[cid] = [{"role": m.role, "content": m.content} for m in options.history.messages]
+            earlier = MEMORY.get(cid, [])
+            prior = [{"role": m["role"], "content": m["content"][:MAX_CHARS]} for m in earlier[-2 * MAX_TURNS:]]
+            log.info("conversation=%s astro_sent_history=%s earlier_turns_in_memory=%d used=%d", cid,
+                     "no" if options.history is None else f"{len(options.history.messages)} messages, "
+                     f"complete={options.history.is_complete}", len(earlier) // 2, len(prior) // 2)
             # The loop is plain blocking code (urllib), so run it in a thread and keep the event loop free.
-            result = await asyncio.to_thread(lab_agent.run, text, MODEL, verbose=False, toolset=TOOLSET)
+            result = await asyncio.to_thread(lab_agent.run, text, MODEL, verbose=False, toolset=TOOLSET, history=prior)
+            MEMORY[cid] = earlier + [{"role": "user", "content": text}, {"role": "assistant", "content": result.answer}]
             # Container logs are the audit trail for now: which tools the model called, with what.
             log.info("conversation=%s status=%s model_calls=%d tokens=%d+%d",
                      options.conversation_id, result.status, result.model_calls,
@@ -59,6 +76,7 @@ class FhirAgentAdapter:
     def get_config(self) -> dict:
         # The platform reads each tool as a dict (name, description, type); a bare string crashes serve().
         return {
+            "supports_history": True,  # tells Astro it may resend the conversation when ours has drifted (step 23)
             "system_prompt": lab_agent.PROMPTS[TOOLSET],
             "models": [MODEL],
             "tools": [
