@@ -77,14 +77,15 @@ ranking. Full tables and caveats are in the [healthcare README](industries/healt
 - **A server can accept what it does not understand.** HAPI ignored an invented `_age` parameter and returned an
   unfiltered, plausible, wrong number. Validating it in the tool lifted one battery from 72 % to 89 %.
 - **Astro runs this locally.** One agent per blueprint; broker and specialists are custom containers; the
-  platform stores the chat but does not hand the agent its history.
+  platform stores the chat but does not hand the agent its history, so the coordinator keeps it in Astro's
+  Postgres sidecar, and a follow-up still works after the whole project is stopped and started.
 
 ## Status
 
 | Done | Next |
 |---|---|
-| Local agent with RAG, tools and MCP; 13 models compared | **Persistent conversation memory** in the Astro Postgres sidecar, scoped by user and conversation (today it is a SQLite file inside the coordinator) |
-| Coordinator + two specialists over Kafka, in Astro locally | **Deploy to the Astro cloud with Bedrock models**: cost, traces, behaviour of worker containers |
+| Local agent with RAG, tools and MCP; 13 models compared | **Deploy to the Astro cloud with Bedrock models**: cost, traces, behaviour of worker containers, and whether the cloud Postgres behaves like the local one |
+| Coordinator + two specialists over Kafka, in Astro locally, **with conversation memory in Astro's Postgres** (survives stopping the whole project) | Automatic retention (`purge` exists, nothing calls it) and summaries for long conversations |
 | Role table, small-count rule and policy step in code | Authenticated role (today a parameter) and removing direct identifiers for researchers |
 | Evaluation harness with 20 user-level cases | A second industry (banking), and Fern/Postman integration |
 
@@ -118,7 +119,7 @@ Other ways in:
 |---|---|
 | The use case, results, model comparison and what each safety layer showed | [industries/healthcare-fhir/README.md](industries/healthcare-fhir/README.md) |
 | One card per model: size, licence, what it is good for, the problems we hit | [docs/models.md](docs/models.md) |
-| The history: 28 steps, how the design changed, every measurement and mistake | [docs/journey/README.md](docs/journey/README.md) |
+| The history: 30 steps, how the design changed, every measurement and mistake | [docs/journey/README.md](docs/journey/README.md) |
 
 ## Repository layout
 

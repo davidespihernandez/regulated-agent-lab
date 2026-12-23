@@ -17,7 +17,7 @@ import time
 from astropods_adapter_core import serve
 
 from core import roles
-from core.bus import coordinator, kafka
+from core.bus import coordinator, kafka, memory
 
 MODEL = os.environ.get("LAB_MODEL", "gpt-oss:20b")
 ROLE = os.environ.get("AGENT_ROLE") or None
@@ -26,6 +26,7 @@ roles.check(ROLE)  # a typo in the role must stop the agent at start, not pass a
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("fhir-bus")
+log.info("conversation memory backend: %s", memory.backend())
 if DEMO:
     log.warning("DEMO_ROLE_PREFIX=1: the caller can choose the role. NOT SECURE. Local demos only.")
 if ROLE is None:

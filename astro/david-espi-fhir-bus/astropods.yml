@@ -32,6 +32,12 @@ agent:
       datatype: string
       default: knowledge-buskafka:9092
       description: Where Redpanda is, as seen from another container of this blueprint.
+    - name: LAB_MEMORY
+      datatype: string
+      default: auto
+      description: >-
+        Where the coordinator keeps the conversation: auto (Postgres sidecar when attached, else SQLite), sqlite
+        (a file inside the container, lost when the container is recreated) or postgres (the Astro sidecar).
     - name: AGENT_ROLE
       datatype: string
       default: clinician

@@ -1,6 +1,6 @@
 # The journey: how this lab was built, step by step
 
-This is the **history**, kept so nothing is lost: 28 steps in the order they happened, each with its own
+This is the **history**, kept so nothing is lost: 30 steps in the order they happened, each with its own
 document, its measurements and its mistakes. You do not need it to use the lab. Read the
 [root README](../../README.md) for what the lab is and the
 [healthcare README](../../industries/healthcare-fhir/README.md) for the results; come here when you want to
@@ -52,3 +52,4 @@ matters (look for "Update" notes).
 | 28 | The bus inside Astro again with the fixes: 70 % -> 88 % correct, 19 of 20 cases identical to outside Astro. One side effect of scoping the count rule: with no role, `born_before_1960` was withheld 2 of 3 times. | [docs/28](28-astro-remeasured.md) |
 | 29 | Optional (not started): Fern-generated MCP from an OpenAPI facade, Bedrock comparison, Postman | _coming_ |
 | 29 | Spike: the coordinator can keep its conversation memory in Astro's Postgres sidecar (it receives `POSTGRES_*`, can write, and the data survives a restart and `ast project stop`). Local only; the memory code still uses SQLite | [29](29-memory-postgres-spike.md) |
+| 30 | The coordinator's memory moves to Astro's Postgres: after stopping and starting the whole project, the follow-up "and how many of those are female?" is answered correctly (1) with Postgres, and fails with SQLite (`0 earlier turn(s) loaded`). Adds `forget` and `purge` | [30](30-memory-in-postgres.md) |

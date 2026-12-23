@@ -8,5 +8,6 @@ RUN adduser --disabled-password --uid 1000 agent && mkdir -p /app/data && chown 
 COPY core/ ./core/
 COPY astro/david-espi-fhir-bus/agent/ ./agent/
 USER agent
-# The coordinator keeps its conversation memory in SQLite under /app/data. It is NOT persistent: a restart loses it.
+# Conversation memory: Postgres sidecar when attached (persistent), else SQLite under /app/data (lost when the
+# container is recreated). See core/bus/memory.py and LAB_MEMORY.
 CMD ["python", "-m", "agent.main"]
