@@ -35,7 +35,7 @@ Two small changes elsewhere: `core/bus/specialist.py` reads the data toolset fro
 ```bash
 docker stop hapi-fhir            # the blueprint brings its own HAPI on port 8080
 cd astro/david-espi-fhir-bus
-ast project start -b             # builds 5 images; allow a few minutes the first time
+ast project start -b             # -b = background (returns at once). Builds the images the first time; allow a few minutes
 ast chat "trace: How long are access logs kept?"
 ast chat "trace: as front_desk: Which medications is patient 1421 taking?"
 ast project stop

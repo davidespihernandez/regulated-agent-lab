@@ -1,8 +1,10 @@
 # Step 28: the bus inside Astro again, with the two fixes
 
 Step 25 measured the bus inside Astro (70 % correct) before two fixes made outside Astro: validation of FHIR
-search parameters (step 26) and the scoped small-count policy (step 27). This step rebuilds the blueprint with
-both (`ast project start -b`; I checked inside the images that the new `tools.py` and policy file are there),
+search parameters (step 26) and the scoped small-count policy (step 27). This step restarts the blueprint with
+both (`ast project start -b`, where `-b` means *background*, not rebuild; I wrongly wrote "rebuild" at the time.
+I checked inside the containers that the new `tools.py` and policy file were there, so the code was current;
+`--rebuild` forces a no-cache rebuild if you ever doubt it),
 loads the same 31 patients and runs the same 20 cases x 3 through `ast chat`.
 
 | | Correct | Wrong | Weighted | Median | p90 | Max | Errors |

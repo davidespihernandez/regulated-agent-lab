@@ -100,7 +100,7 @@ uv sync
 
 # The multi-agent system as one Astro blueprint, locally (Docker). The ingestion job loads a 12-patient sample.
 cd astro/david-espi-fhir-bus          # rename the david-espi- prefix to your own in astropods.yml
-ast project start -b
+ast project start -b              # -b = run in the background; add --rebuild to force a fresh build
 ast chat "How many encounters started in 2023?"
 ast project stop
 ```

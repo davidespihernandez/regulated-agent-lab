@@ -49,6 +49,11 @@ agent:
 knowledge:
   # No Postgres/pgvector here (step 24): Astro injects POSTGRES_* only into the agent, not into custom containers,
   # so the `data` specialist could not reach a vector store without a hand-made secret. It uses fhir_search only.
+  # Conversation memory (step 29 spike): the built-in Postgres sidecar, with a persistent volume. Only the agent
+  # (the coordinator) receives POSTGRES_*, which is exactly the process that owns the memory. The key is unique
+  # to this project because local volumes are called knowledge-<key>-data and are not namespaced per project.
+  busmemory:
+    provider: postgres
   # Same key as the single-agent project (steps 10-13): both publish port 8080, so run only one at a time.
   fhir:
     container:
