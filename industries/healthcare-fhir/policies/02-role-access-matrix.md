@@ -5,6 +5,8 @@
 ## Treating clinicians and nurses
 May see the full clinical record (conditions, medications, allergies, observations, encounters) of patients in
 their care. A care relationship must exist; browsing other patients is not allowed outside emergency access.
+They may also ask for aggregate counts (for example how many patients match a condition or an age band)
+for operational and care purposes; no individual record is shown.
 
 ## Front desk and scheduling
 May see demographics, appointments and insurance details only. They may not see diagnoses, medications,
